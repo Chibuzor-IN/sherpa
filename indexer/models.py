@@ -1,5 +1,7 @@
 from django.db import models
 
+from indexer.parser import PythonParser
+
 class Entity(models.Model):
     name = models.CharField(max_length=255)
     description = models.TextField()
@@ -14,6 +16,7 @@ class Entity(models.Model):
     class Type(models.TextChoices):
         FUNCTION = "function"
         CLASS = "class"
+        # This only includes top level variables, not variables inside functions or classes.
         VARIABLE = "variable"
         IMPORT_BLOCK = "import_block"
         CODE_BLOCK = "code_block"
@@ -31,5 +34,15 @@ class Entity(models.Model):
         """
         Generate entities for a given file path.
         """
-        pass
-    
+        parser = PythonParser(file_path)
+        function_entities = parser.get_functions()
+        data = [Entity(
+            name=function['name'],
+            description=function['summary'],
+            file_path=file_path,
+            start_line=function['start_line'],
+            end_line=function['end_line'],
+            content_hash=hash(function['definition']),
+            type=Entity.Type.FUNCTION
+        ) for function in function_entities]
+        Entity.objects.bulk_create(data)
