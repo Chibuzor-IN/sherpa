@@ -124,9 +124,11 @@ class Reference(models.Model):
     from_entity = models.ForeignKey(Entity, on_delete=models.CASCADE, related_name="references")
     to_entity = models.ForeignKey(Entity, on_delete=models.CASCADE, related_name="referenced_by")
     
-    class Type(models.TextChoices):
-        CLASS_METHOD = "class_method"
-        CLASS_INHERITANCE = "class_inheritance"
+    class Type(models.IntegerChoices):
+        CLASS_METHOD = 0
+        CLASS_INHERITANCE = 1
+
+    type = models.IntegerField(choices=Type.choices)
 
     def __str__(self):
-        return f"{self.entity.name} references {self.referenced_entity.name}"
+        return f"{self.from_entity.name} references {self.to_entity.name}"
