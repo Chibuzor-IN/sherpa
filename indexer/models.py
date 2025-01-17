@@ -14,7 +14,6 @@ class Project(models.Model):
         """
         self.parse_folder('')
 
-
     def parse_folder(self, folder_path):
         """
         Parse a folder and generate entities.
@@ -30,6 +29,11 @@ class Project(models.Model):
             elif item.endswith(".py"):
                 relative_path = os.path.relpath(item_path, self.root_dir)
                 Entity.generate_entities_at_file_path(self, relative_path)
+
+    def generate_references(self):
+      entities = Entity.objects.filter(project=self)
+      for entity in entities:
+          entity.generate_references()
 
     def __str__(self):
         return self.name
@@ -97,5 +101,32 @@ class Entity(models.Model):
         data = []
         data.extend(functions)
         data.extend(classes)
-        
+
         Entity.objects.bulk_create(data)
+
+    def generate_class_references(self):
+        """
+        Generate references for classes.
+        """
+        assert self.type == Entity.Type.CLASS
+        class_methods = Entity.objects.filter(project=self.project, type=Entity.Type.FUNCTION, file_path=self.file_path, start_line__gt=self.start_line, end_line__lt=self.end_line)
+        for method in class_methods:
+            Reference.objects.get_or_create(from_entity=method, to_entity=self, type=Reference.Type.CLASS_METHOD)
+
+    def generate_references(self):
+        """
+        Generate references for this entity.
+        """
+        if self.type == Entity.Type.CLASS:
+            self.generate_class_references()
+
+class Reference(models.Model):
+    from_entity = models.ForeignKey(Entity, on_delete=models.CASCADE, related_name="references")
+    to_entity = models.ForeignKey(Entity, on_delete=models.CASCADE, related_name="referenced_by")
+    
+    class Type(models.TextChoices):
+        CLASS_METHOD = "class_method"
+        CLASS_INHERITANCE = "class_inheritance"
+
+    def __str__(self):
+        return f"{self.entity.name} references {self.referenced_entity.name}"
