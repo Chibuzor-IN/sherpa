@@ -109,7 +109,7 @@ class Entity(models.Model):
         Generate references for classes.
         """
         assert self.type == Entity.Type.CLASS
-        class_methods = Entity.objects.filter(project=self.project, type=Entity.Type.FUNCTION, file_path=self.file_path, start_line__gt=self.start_line, end_line__lt=self.end_line)
+        class_methods = Entity.objects.filter(project=self.project, type=Entity.Type.FUNCTION, file_path=self.file_path, start_line__gt=self.start_line, end_line__lte=self.end_line)
         for method in class_methods:
             Reference.objects.get_or_create(from_entity=method, to_entity=self, type=Reference.Type.CLASS_METHOD)
 
