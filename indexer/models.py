@@ -70,7 +70,9 @@ class Entity(models.Model):
         file_path = os.path.join(project.root_dir, relative_file_path)
         parser = PythonParser(file_path)
         function_entities = parser.get_functions()
-        data = [Entity(
+        class_entities = parser.get_classes()
+
+        functions = [Entity(
             project=project,
             name=function['name'],
             description=function['summary'],
@@ -80,4 +82,20 @@ class Entity(models.Model):
             content_hash=hash(function['definition']),
             type=Entity.Type.FUNCTION
         ) for function in function_entities]
+
+        classes = [Entity(
+            project=project,
+            name=cls['name'],
+            description=cls['summary'],
+            file_path=file_path,
+            start_line=cls['start_line'],
+            end_line=cls['end_line'],
+            content_hash=hash(cls['definition']),
+            type=Entity.Type.CLASS
+        ) for cls in class_entities]
+        
+        data = []
+        data.extend(functions)
+        data.extend(classes)
+        
         Entity.objects.bulk_create(data)

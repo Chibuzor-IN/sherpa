@@ -39,7 +39,24 @@ class PythonParser:
     
     
     def get_classes(self):
+        # TODO: Collapse get_classes and get_functions into a single method
         captures = PythonParser.class_query.matches(self.tree.root_node)
+        class_dicts = [capture[1] for capture in captures]
+        parsed_classes = []
+        for class_ in class_dicts:
+            name = class_['class.name'][0].text.decode('utf-8')
+            start_line = class_['class.name'][0].start_point[0] + 1
+            end_line = class_['class.body'][0].end_point[0] + 1
+            class_body = '\n'.join([line.decode('utf-8') for line in self.file_lines[start_line-1:end_line+1]])
+            parsed_classes.append({
+                'name': name,
+                'start_line': start_line,
+                'end_line': end_line,
+                'definition': class_body,
+                'summary': LLM.summarise_entity(name, 'class', class_body)
+            })
+        
+        return parsed_classes
 
     
     def get_functions(self):
