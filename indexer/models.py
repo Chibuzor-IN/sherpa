@@ -12,7 +12,7 @@ class Project(models.Model):
         """
         Parse the project and generate entities.
         """
-        self.parse_folder('/')
+        self.parse_folder('')
 
 
     def parse_folder(self, folder_path):
@@ -29,8 +29,7 @@ class Project(models.Model):
                 self.parse_folder(item_path)
             elif item.endswith(".py"):
                 relative_path = os.path.relpath(item_path, self.root_dir)
-                print('GOT HERE WITH : ', relative_path, full_path)
-                Entity.generate_entities_at_file_path(relative_path)
+                Entity.generate_entities_at_file_path(self, relative_path)
 
     def __str__(self):
         return self.name
@@ -72,6 +71,7 @@ class Entity(models.Model):
         parser = PythonParser(file_path)
         function_entities = parser.get_functions()
         data = [Entity(
+            project=project,
             name=function['name'],
             description=function['summary'],
             file_path=file_path,
