@@ -1,8 +1,42 @@
+import os
+
 from django.db import models
 
 from indexer.parser import PythonParser
 
+class Project(models.Model):
+    name = models.CharField(max_length=255)
+    root_dir = models.CharField(max_length=4096)
+    
+    def parse_project(self):
+        """
+        Parse the project and generate entities.
+        """
+        self.parse_folder('/')
+
+
+    def parse_folder(self, folder_path):
+        """
+        Parse a folder and generate entities.
+        """
+        full_path = os.path.join(self.root_dir, folder_path)
+        ignore_list = ["__pycache__", ".git", "migrations", "env"]
+        dir_items = [item for item in os.listdir(full_path) if item not in ignore_list]
+
+        for item in dir_items:
+            item_path = os.path.join(full_path, item)
+            if os.path.isdir(item_path):
+                self.parse_folder(item_path)
+            elif item.endswith(".py"):
+                relative_path = os.path.relpath(item_path, self.root_dir)
+                print('GOT HERE WITH : ', relative_path, full_path)
+                Entity.generate_entities_at_file_path(relative_path)
+
+    def __str__(self):
+        return self.name
+
 class Entity(models.Model):
+    project = models.ForeignKey(Project, on_delete=models.CASCADE)
     name = models.CharField(max_length=255)
     description = models.TextField()
     file_path = models.CharField(max_length=4096)
@@ -30,10 +64,11 @@ class Entity(models.Model):
         return f"{self.type}: {self.name} ({self.file_path}:{self.start_line}-{self.end_line})"
     
     @staticmethod
-    def generate_entities_at_file_path(file_path):
+    def generate_entities_at_file_path(project, relative_file_path):
         """
         Generate entities for a given file path.
         """
+        file_path = os.path.join(project.root_dir, relative_file_path)
         parser = PythonParser(file_path)
         function_entities = parser.get_functions()
         data = [Entity(
