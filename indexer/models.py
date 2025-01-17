@@ -112,6 +112,10 @@ class Entity(models.Model):
         class_methods = Entity.objects.filter(project=self.project, type=Entity.Type.FUNCTION, file_path=self.file_path, start_line__gt=self.start_line, end_line__lte=self.end_line)
         for method in class_methods:
             Reference.objects.get_or_create(from_entity=method, to_entity=self, type=Reference.Type.CLASS_METHOD)
+        
+        nested_classes = Entity.objects.filter(project=self.project, type=Entity.Type.CLASS, file_path=self.file_path, start_line__gt=self.start_line, end_line__lte=self.end_line)
+        for nested_class in nested_classes:
+            Reference.objects.get_or_create(from_entity=nested_class, to_entity=self, type=Reference.Type.CLASS_INHERITANCE)
 
     def generate_references(self):
         """
