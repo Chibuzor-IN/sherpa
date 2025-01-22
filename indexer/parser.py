@@ -1,3 +1,5 @@
+from typing import Dict, List
+
 import tree_sitter_python as tspython
 
 from tree_sitter import Language, Parser
@@ -7,8 +9,10 @@ from indexer.llm import LLM
 PY_LANGUAGE = Language(tspython.language())
 parser = Parser(PY_LANGUAGE)
 
+
 class PythonParser:
-    class_query = PY_LANGUAGE.query("""
+    class_query = PY_LANGUAGE.query(
+        """
         (
           (class_definition
             name: (identifier) @class.name
@@ -16,9 +20,11 @@ class PythonParser:
             body: (block) @class.body
           )
         )
-    """)
+    """
+    )
 
-    function_query = PY_LANGUAGE.query("""
+    function_query = PY_LANGUAGE.query(
+        """
       (
         (function_definition
           name: (identifier) @function.name
@@ -26,65 +32,106 @@ class PythonParser:
           body: (block) @function.body
         )
       )
-    """)
-
+    """
+    )
+    
     def __init__(self, file_path):
         data = None
-        with open(file_path, 'r') as file:
+        with open(file_path, "r") as file:
             data = file.read()
 
-        data = data.encode('utf-8')
+        data = data.encode("utf-8")
         self.tree = parser.parse(data)
-        self.file_lines = data.split(b'\n')
-    
-    
+        self.file_lines = data.split(b"\n")
+
     def get_classes(self):
         # TODO: Collapse get_classes and get_functions into a single method
         captures = PythonParser.class_query.matches(self.tree.root_node)
         class_dicts = [capture[1] for capture in captures]
         parsed_classes = []
         for class_ in class_dicts:
-            name = class_['class.name'][0].text.decode('utf-8')
-            start_line = class_['class.name'][0].start_point[0] + 1
-            end_line = class_['class.body'][0].end_point[0] + 1
-            class_body = '\n'.join([line.decode('utf-8') for line in self.file_lines[start_line-1:end_line+1]])
-            parsed_classes.append({
-                'name': name,
-                'start_line': start_line,
-                'end_line': end_line,
-                'definition': class_body,
-                'summary': LLM.summarise_entity(name, 'class', class_body)
-            })
-        
+            name = class_["class.name"][0].text.decode("utf-8")
+            start_line = class_["class.name"][0].start_point[0] + 1
+            end_line = class_["class.body"][0].end_point[0] + 1
+            class_body = "\n".join(
+                [
+                    line.decode("utf-8")
+                    for line in self.file_lines[start_line - 1 : end_line + 1]
+                ]
+            )
+            parsed_classes.append(
+                {
+                    "name": name,
+                    "start_line": start_line,
+                    "end_line": end_line,
+                    "definition": class_body,
+                    "summary": LLM.summarise_entity(name, "class", class_body),
+                }
+            )
+
         return parsed_classes
 
-    
     def get_functions(self):
         captures = PythonParser.function_query.matches(self.tree.root_node)
         function_dicts = [capture[1] for capture in captures]
         parsed_functions = []
         for function in function_dicts:
-            name = function['function.name'][0].text.decode('utf-8')
-            start_line = function['function.name'][0].start_point[0] + 1
-            end_line = function['function.body'][0].end_point[0] + 1
+            name = function["function.name"][0].text.decode("utf-8")
+            start_line = function["function.name"][0].start_point[0] + 1
+            end_line = function["function.body"][0].end_point[0] + 1
             self.tree
-            function_body = '\n'.join([line.decode('utf-8') for line in self.file_lines[start_line-1:end_line+1]])
-            parsed_functions.append({
-                'name': name,
-                'start_line': start_line,
-                'end_line': end_line,
-                'definition': function_body,
-                'summary': LLM.summarise_entity(name, 'function', function_body)
-            })
+            function_body = "\n".join(
+                [
+                    line.decode("utf-8")
+                    for line in self.file_lines[start_line - 1 : end_line + 1]
+                ]
+            )
+            parsed_functions.append(
+                {
+                    "name": name,
+                    "start_line": start_line,
+                    "end_line": end_line,
+                    "definition": function_body,
+                    "summary": LLM.summarise_entity(name, "function", function_body),
+                }
+            )
 
         return parsed_functions
-    
+
+    def get_base_classes(self, start_line: int, end_line: int) -> List[str]:
+        # Get the class_definition node from the start_line and end_line
+        # And parse the class_definition node to get the base classes
+        class_definition_bytes = self.file_lines[start_line - 1 : end_line + 1]
+        class_definition = "\n".join(
+            [line.decode("utf-8") for line in class_definition_bytes]
+        )
+        class_tree = parser.parse(class_definition.encode("utf-8"))
+        captures = PythonParser.class_query.matches(class_tree.root_node)
+        class_dicts = [capture[1] for capture in captures]
+        base_classes = []
+
+        for class_data in class_dicts:
+            if "class.bases" in class_data:
+                base_classes = [
+                    node.text.decode("utf-8")
+                    for node in class_data["class.bases"][0].children
+                    if node.type == "identifier"
+                ]
+
+        return base_classes
+
     def get_imports(self):
         pass
-    
+
+    def resolve_import_origin(self, reference_name: str) -> Dict[str, str]:
+        # We want to find the file path of the module that defines the reference_name
+        # We will do this by searching for the import statement that imports the reference_name
+        # Then we check if the reference is a plain one or an alias
+        # We then return the file path of the module that defines the reference_name
+        pass
+
     def get_top_level_variables(self):
         pass
-    
+
     def get_code_blocks(self):
         pass
-    

@@ -35,6 +35,28 @@ class Project(models.Model):
       for entity in entities:
           entity.generate_references()
 
+    def resolve_class_entity(self, class_name, file_path):
+        # TODO: We should check if the user imported the class under an alias
+        # i.e from library_system import Person as P
+        # In this case, we should return the entity for Person, not for P
+
+        entity_in_same_file_exists = Entity.objects.filter(project=self, type=Entity.Type.CLASS, name=class_name, file_path=file_path).exists()
+        if entity_in_same_file_exists:
+            return Entity.objects.get(project=self, type=Entity.Type.CLASS, name=class_name, file_path=file_path)
+
+        # If the entity is not in the same file, search the whole project
+        # We have to take into account that there might be multiple entities with the same name
+        # So we have to get all the candidates and then filter by which one has an import path
+        # from the class definition to the file_path
+        # For now we'd just assume that the class is imported directly from the containing file
+
+        # This is a naive implementation
+        # TODO: Get better handle on treesitter queries and implement the more robust
+        # import graph resolution
+        candidates = Entity.objects.filter(project=self, type=Entity.Type.CLASS, name=class_name)
+        if len(candidates) == 1:
+            return candidates[0]
+        
     def __str__(self):
         return self.name
 
@@ -80,7 +102,7 @@ class Entity(models.Model):
             project=project,
             name=function['name'],
             description=function['summary'],
-            file_path=file_path,
+            file_path=relative_file_path,
             start_line=function['start_line'],
             end_line=function['end_line'],
             content_hash=hash(function['definition']),
@@ -91,7 +113,7 @@ class Entity(models.Model):
             project=project,
             name=cls['name'],
             description=cls['summary'],
-            file_path=file_path,
+            file_path=relative_file_path,
             start_line=cls['start_line'],
             end_line=cls['end_line'],
             content_hash=hash(cls['definition']),
@@ -104,9 +126,10 @@ class Entity(models.Model):
 
         Entity.objects.bulk_create(data)
 
-    def generate_class_references(self):
+    def generate_references_for_class(self):
         """
         Generate references for classes.
+        This method assumes the whole codebase has been indexed already.
         """
         assert self.type == Entity.Type.CLASS
         class_methods = Entity.objects.filter(project=self.project, type=Entity.Type.FUNCTION, file_path=self.file_path, start_line__gt=self.start_line, end_line__lte=self.end_line)
@@ -116,13 +139,25 @@ class Entity(models.Model):
         nested_classes = Entity.objects.filter(project=self.project, type=Entity.Type.CLASS, file_path=self.file_path, start_line__gt=self.start_line, end_line__lte=self.end_line)
         for nested_class in nested_classes:
             Reference.objects.get_or_create(from_entity=nested_class, to_entity=self, type=Reference.Type.CLASS_INHERITANCE)
+        
+        file_path = os.path.join(self.project.root_dir, self.file_path)
+        parser = PythonParser(file_path)
+        # TODO: Consider extracting the base classes at entity generation time
+        base_classes = parser.get_base_classes(self.start_line, self.end_line)
+        for base_class in base_classes:
+            referenced_class = self.project.resolve_class_entity(base_class, self.file_path)
+            if referenced_class:
+                Reference.objects.get_or_create(from_entity=self, to_entity=referenced_class, type=Reference.Type.CLASS_INHERITANCE)
+
+        # TODO: Add metaclass references
+        
 
     def generate_references(self):
         """
         Generate references for this entity.
         """
         if self.type == Entity.Type.CLASS:
-            self.generate_class_references()
+            self.generate_references_for_class()
 
 class Reference(models.Model):
     from_entity = models.ForeignKey(Entity, on_delete=models.CASCADE, related_name="references")
