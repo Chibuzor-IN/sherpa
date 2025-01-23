@@ -9,6 +9,46 @@ from indexer.llm import LLM
 PY_LANGUAGE = Language(tspython.language())
 parser = Parser(PY_LANGUAGE)
 
+# Looks like we can't match multiple alternate patterns with '+'
+# in a single query, so imports like from x import y, z
+# will be matched as separate import statements which is fine
+# https://github.com/tree-sitter/tree-sitter/discussions/3144
+import_query = PY_LANGUAGE.query(
+  """
+  [
+    (
+      import_from_statement 
+        [
+          module_name: (dotted_name) @module.path
+          module_name: (
+                        relative_import 
+                          (import_prefix) @module.relative_prefix
+                          (dotted_name) @module.path
+                      ) @module.relative_path
+        ]
+        [
+          name: (dotted_name) @module.imported_name
+          name: (
+                aliased_import 
+                  name: (dotted_name) @alias.actual_name
+                  alias: (identifier) @alias.aliased_name
+              ) @module.aliased_import
+        ]
+    ) @from.import
+    (
+      import_statement
+        [
+          name: (dotted_name) @module.path
+          name: (
+                  aliased_import 
+                    name: (dotted_name) @alias.actual_name
+                    alias: (identifier) @alias.aliased_name
+                ) @module.aliased_import
+        ]
+    ) @plain.import
+  ]
+  """
+)
 
 class PythonParser:
     class_query = PY_LANGUAGE.query(
