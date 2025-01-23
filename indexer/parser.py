@@ -1,4 +1,4 @@
-from typing import Dict, List
+from typing import List, Optional, Tuple
 
 import tree_sitter_python as tspython
 
@@ -8,47 +8,6 @@ from indexer.llm import LLM
 
 PY_LANGUAGE = Language(tspython.language())
 parser = Parser(PY_LANGUAGE)
-
-# Looks like we can't match multiple alternate patterns with '+'
-# in a single query, so imports like from x import y, z
-# will be matched as separate import statements which is fine
-# https://github.com/tree-sitter/tree-sitter/discussions/3144
-import_query = PY_LANGUAGE.query(
-  """
-  [
-    (
-      import_from_statement 
-        [
-          module_name: (dotted_name) @module.path
-          module_name: (
-                        relative_import 
-                          (import_prefix) @module.relative_prefix
-                          (dotted_name) @module.path
-                      ) @module.relative_path
-        ]
-        [
-          name: (dotted_name) @module.imported_name
-          name: (
-                aliased_import 
-                  name: (dotted_name) @alias.actual_name
-                  alias: (identifier) @alias.aliased_name
-              ) @module.aliased_import
-        ]
-    ) @from.import
-    (
-      import_statement
-        [
-          name: (dotted_name) @module.path
-          name: (
-                  aliased_import 
-                    name: (dotted_name) @alias.actual_name
-                    alias: (identifier) @alias.aliased_name
-                ) @module.aliased_import
-        ]
-    ) @plain.import
-  ]
-  """
-)
 
 class PythonParser:
     class_query = PY_LANGUAGE.query(
@@ -74,7 +33,48 @@ class PythonParser:
       )
     """
     )
-    
+
+    # Looks like we can't match multiple alternate patterns with '+'
+    # in a single query, so imports like from x import y, z
+    # will be matched as separate import statements which is fine
+    # https://github.com/tree-sitter/tree-sitter/discussions/3144
+    import_query = PY_LANGUAGE.query(
+      """
+      [
+        (
+          import_from_statement 
+            [
+              module_name: (dotted_name) @module.path
+              module_name: (
+                            relative_import 
+                              (import_prefix) @module.relative_prefix
+                              (dotted_name) @module.path
+                          ) @module.relative_path
+            ]
+            [
+              name: (dotted_name) @module.imported_name
+              name: (
+                    aliased_import 
+                      name: (dotted_name) @alias.actual_name
+                      alias: (identifier) @alias.aliased_name
+                  ) @module.aliased_import
+            ]
+        ) @from.import
+        (
+          import_statement
+            [
+              name: (dotted_name) @module.path
+              name: (
+                      aliased_import 
+                        name: (dotted_name) @alias.actual_name
+                        alias: (identifier) @alias.aliased_name
+                    ) @module.aliased_import
+            ]
+        ) @plain.import
+      ]
+      """
+    )
+        
     def __init__(self, file_path):
         data = None
         with open(file_path, "r") as file:
@@ -161,14 +161,38 @@ class PythonParser:
         return base_classes
 
     def get_imports(self):
-        pass
+        captures = PythonParser.import_query.matches(self.tree.root_node)
+        import_dicts = [capture[1] for capture in captures]
+        parsed_imports = {}
+        # We want to return a map of imported_name -> (module_path, actual_name)
+        for import_dict in import_dicts:
+            module_path = None
+            if "module.relative_path" in import_dict:
+                # TODO: Resolve relative imports
+                module_path = import_dict["module.relative_path"][0].text.decode("utf-8")
+            else:
+                module_path = import_dict["module.path"][0].text.decode("utf-8")
 
-    def resolve_import_origin(self, reference_name: str) -> Dict[str, str]:
+            if "module.imported_name" in import_dict:
+                imported_name = import_dict["module.imported_name"][0].text.decode("utf-8")
+                parsed_imports[imported_name] = (module_path, None)
+            elif "module.aliased_import" in import_dict:
+                actual_name = import_dict["alias.actual_name"][0].text.decode("utf-8")
+                aliased_name = import_dict["alias.aliased_name"][0].text.decode("utf-8")
+                parsed_imports[aliased_name] = (module_path, actual_name)
+
+
+    def resolve_import_origin(self, reference_name: str) -> Optional[Tuple[str, str]]:
         # We want to find the file path of the module that defines the reference_name
         # We will do this by searching for the import statement that imports the reference_name
         # Then we check if the reference is a plain one or an alias
         # We then return the file path of the module that defines the reference_name
-        pass
+        import_map = self.get_imports()
+        if reference_name in import_map:
+            module_path, actual_name = import_map[reference_name]
+            return (module_path, actual_name or reference_name)
+        else:
+            return None
 
     def get_top_level_variables(self):
         pass

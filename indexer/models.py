@@ -49,13 +49,15 @@ class Project(models.Model):
         # So we have to get all the candidates and then filter by which one has an import path
         # from the class definition to the file_path
         # For now we'd just assume that the class is imported directly from the containing file
-
-        # This is a naive implementation
-        # TODO: Get better handle on treesitter queries and implement the more robust
-        # import graph resolution
-        candidates = Entity.objects.filter(project=self, type=Entity.Type.CLASS, name=class_name)
-        if len(candidates) == 1:
-            return candidates[0]
+        # TODO: Add support for resolving the full import graph
+        parser = PythonParser(file_path)
+        resolved_import = parser.resolve_import_origin(class_name)
+        if not resolved_import:
+            return None
+        
+        module_path, actual_class_name = resolved_import
+        candidate = Entity.objects.filter(project=self, type=Entity.Type.CLASS, name=actual_class_name, file_path=module_path).first()
+        return candidate    
         
     def __str__(self):
         return self.name
