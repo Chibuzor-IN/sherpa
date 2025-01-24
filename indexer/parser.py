@@ -256,6 +256,8 @@ class PythonParser:
                 actual_name = import_dict["alias.actual_name"][0].text.decode("utf-8")
                 aliased_name = import_dict["alias.aliased_name"][0].text.decode("utf-8")
                 parsed_imports[aliased_name] = (module_path, actual_name)
+        
+        return parsed_imports
 
     def resolve_import_origin(self, reference_name: str) -> Optional[Tuple[str, str]]:
         # We want to find the file path of the module that defines the reference_name

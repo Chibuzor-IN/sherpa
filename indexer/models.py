@@ -13,6 +13,7 @@ class Project(models.Model):
         Parse the project and generate entities.
         """
         self.parse_folder('')
+        self.generate_references()
 
     def parse_folder(self, folder_path):
         """
@@ -35,14 +36,14 @@ class Project(models.Model):
       for entity in entities:
           entity.generate_references()
 
-    def resolve_class_entity(self, class_name, file_path):
+    def resolve_class_entity(self, class_name, relative_file_path):
         # TODO: We should check if the user imported the class under an alias
         # i.e from library_system import Person as P
         # In this case, we should return the entity for Person, not for P
 
-        entity_in_same_file_exists = Entity.objects.filter(project=self, type=Entity.Type.CLASS, name=class_name, file_path=file_path).exists()
+        entity_in_same_file_exists = Entity.objects.filter(project=self, type=Entity.Type.CLASS, name=class_name, file_path=relative_file_path).exists()
         if entity_in_same_file_exists:
-            return Entity.objects.get(project=self, type=Entity.Type.CLASS, name=class_name, file_path=file_path)
+            return Entity.objects.get(project=self, type=Entity.Type.CLASS, name=class_name, file_path=relative_file_path)
 
         # If the entity is not in the same file, search the whole project
         # We have to take into account that there might be multiple entities with the same name
@@ -50,13 +51,28 @@ class Project(models.Model):
         # from the class definition to the file_path
         # For now we'd just assume that the class is imported directly from the containing file
         # TODO: Add support for resolving the full import graph
-        parser = PythonParser(file_path)
+        full_path = os.path.join(self.root_dir, relative_file_path)
+        parser = PythonParser(full_path)
         resolved_import = parser.resolve_import_origin(class_name)
         if not resolved_import:
             return None
         
         module_path, actual_class_name = resolved_import
-        candidate = Entity.objects.filter(project=self, type=Entity.Type.CLASS, name=actual_class_name, file_path=module_path).first()
+        split_file_path = full_path.split("/")
+        split_module_path = module_path.split(".")
+        is_relative_import = module_path.startswith(".")
+        if is_relative_import:
+            split_module_path.pop(0)
+            while split_module_path[0] == '':
+                split_module_path.pop(0)
+                split_file_path.pop()
+            
+            import_path = '/'.join(split_file_path + split_module_path)
+        else:
+            import_path = module_path.replace(".", "/")
+            import_path = os.path.join(self.root_dir, import_path)
+
+        candidate = Entity.objects.filter(project=self, type=Entity.Type.CLASS, name=actual_class_name, file_path=import_path).first()
         return candidate    
         
     def __str__(self):
@@ -173,6 +189,8 @@ class Entity(models.Model):
         """
         if self.type == Entity.Type.CLASS:
             self.generate_references_for_class()
+        elif self.type == Entity.Type.FUNCTION:
+            self.generate_references_for_function()
 
 class Reference(models.Model):
     from_entity = models.ForeignKey(Entity, on_delete=models.CASCADE, related_name="references")
@@ -185,6 +203,7 @@ class Reference(models.Model):
 
     type = models.IntegerField(choices=Type.choices)
     metadata = models.JSONField(null=True)
+    # TODO: Add description field
 
     def __str__(self):
         return f"{self.from_entity.name} references {self.to_entity.name}"
