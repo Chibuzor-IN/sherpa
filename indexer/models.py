@@ -152,7 +152,20 @@ class Entity(models.Model):
                 Reference.objects.get_or_create(from_entity=self, to_entity=referenced_class, type=Reference.Type.CLASS_INHERITANCE)
 
         # TODO: Add metaclass references
-        
+    
+    def generate_references_for_function(self):
+        """
+        Generate references for functions.
+        This method assumes the whole codebase has been indexed already.
+        """
+        assert self.type == Entity.Type.FUNCTION
+        file_path = os.path.join(self.project.root_dir, self.file_path)
+        parser = PythonParser(file_path)
+        function_params = parser.get_parameters_for_function(self.start_line, self.end_line)
+        for param_name, param_type in function_params.items():
+            referenced_class = self.project.resolve_class_entity(param_type, self.file_path)
+            if referenced_class:
+                Reference.objects.get_or_create(from_entity=self, to_entity=referenced_class, type=Reference.Type.FUNCTION_PARAM, metadata={"param_name": param_name})
 
     def generate_references(self):
         """
@@ -168,8 +181,10 @@ class Reference(models.Model):
     class Type(models.IntegerChoices):
         CLASS_METHOD = 0
         CLASS_INHERITANCE = 1
+        FUNCTION_PARAM = 2
 
     type = models.IntegerField(choices=Type.choices)
+    metadata = models.JSONField(null=True)
 
     def __str__(self):
         return f"{self.from_entity.name} references {self.to_entity.name}"

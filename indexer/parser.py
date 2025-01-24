@@ -34,6 +34,52 @@ class PythonParser:
     """
     )
 
+    function_param_query = PY_LANGUAGE.query("""
+      ; Match untyped parameters
+      (
+        (parameters
+          (identifier) @param.name
+        )
+      )
+
+      ; Match typed parameters
+      (
+        (parameters
+          (typed_parameter
+            (identifier) @param.name
+            type: (type [
+              (string (string_content) @param.type)
+              (identifier) @param.type
+            ])
+          )
+        )
+      )
+
+      ; Match parameters with default values
+      (
+        (parameters
+          (default_parameter
+            (identifier) @param.name
+            "=" (_) @param.default
+          )
+        )
+      )
+
+      ; Match typed parameters with default values
+      (
+        (parameters
+          (typed_default_parameter
+            (identifier) @param.name
+            type: (type [
+              (string (string_content) @param.type)
+              (identifier) @param.type
+            ])
+            "=" (_) @param.default
+          )
+        )
+      )
+    """)
+
     # Looks like we can't match multiple alternate patterns with '+'
     # in a single query, so imports like from x import y, z
     # will be matched as separate import statements which is fine
@@ -76,6 +122,7 @@ class PythonParser:
     )
         
     def __init__(self, file_path):
+        # TODO: Separate parsing from summarisation
         data = None
         with open(file_path, "r") as file:
             data = file.read()
@@ -83,7 +130,15 @@ class PythonParser:
         data = data.encode("utf-8")
         self.tree = parser.parse(data)
         self.file_lines = data.split(b"\n")
+    
+    def get_lines(self, start_line: int, end_line: int) -> List[str]:
+        line_bytes = self.file_lines[start_line - 1 : end_line + 1]
+        lines = "\n".join(
+            [line.decode("utf-8") for line in line_bytes]
+        )
 
+        return lines
+        
     def get_classes(self):
         # TODO: Collapse get_classes and get_functions into a single method
         captures = PythonParser.class_query.matches(self.tree.root_node)
@@ -138,6 +193,27 @@ class PythonParser:
 
         return parsed_functions
 
+    def get_parameters_for_function(self, start_line: int, end_line: int) -> List[str]:
+        function_definition = self.get_lines(start_line, end_line)
+        function_tree = parser.parse(function_definition.encode("utf-8"))
+        function_captures = PythonParser.function_query.matches(function_tree.root_node)
+        function_dicts = [capture[1] for capture in function_captures]
+
+        # We only want to get the parameters for the top level function definition
+        function_data = function_dicts[0]
+        param_captures = PythonParser.function_param_query.matches(function_data["function.parameters"][0])
+        param_dicts = [capture[1] for capture in param_captures]
+        params = {}
+        for param in param_dicts:
+            if not "param.type" in param:
+                continue
+            
+            param_name = param["param.name"][0].text.decode("utf-8")
+            param_type = param["param.type"][0].text.decode("utf-8")
+            params[param_name] = param_type
+        
+        return params
+            
     def get_base_classes(self, start_line: int, end_line: int) -> List[str]:
         # Get the class_definition node from the start_line and end_line
         # And parse the class_definition node to get the base classes
@@ -180,7 +256,6 @@ class PythonParser:
                 actual_name = import_dict["alias.actual_name"][0].text.decode("utf-8")
                 aliased_name = import_dict["alias.aliased_name"][0].text.decode("utf-8")
                 parsed_imports[aliased_name] = (module_path, actual_name)
-
 
     def resolve_import_origin(self, reference_name: str) -> Optional[Tuple[str, str]]:
         # We want to find the file path of the module that defines the reference_name
