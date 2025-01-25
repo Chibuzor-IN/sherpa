@@ -196,12 +196,12 @@ class Reference(models.Model):
     from_entity = models.ForeignKey(Entity, on_delete=models.CASCADE, related_name="references")
     to_entity = models.ForeignKey(Entity, on_delete=models.CASCADE, related_name="referenced_by")
     
-    class Type(models.IntegerChoices):
-        CLASS_METHOD = 0
-        CLASS_INHERITANCE = 1
-        FUNCTION_PARAM = 2
+    class Type(models.TextChoices):
+        CLASS_METHOD = 'class_method'
+        CLASS_INHERITANCE = 'class_inheritance'
+        FUNCTION_PARAM = 'function_param'
 
-    type = models.IntegerField(choices=Type.choices)
+    type = models.CharField(max_length=20, choices=Type.choices)
     metadata = models.JSONField(null=True)
     # TODO: Add description field
 
