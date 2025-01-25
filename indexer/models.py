@@ -79,7 +79,7 @@ class Project(models.Model):
         return self.name
 
 class Entity(models.Model):
-    project = models.ForeignKey(Project, on_delete=models.CASCADE)
+    project = models.ForeignKey(Project, on_delete=models.CASCADE, related_name="entities")
     name = models.CharField(max_length=255)
     description = models.TextField()
     file_path = models.CharField(max_length=4096)
