@@ -86,6 +86,7 @@ class Entity(models.Model):
     start_line = models.IntegerField()
     end_line = models.IntegerField()
     content_hash = models.CharField(max_length=64)
+    level = models.IntegerField(default=0)
 
     class Meta:
         verbose_name_plural = "Entities"
