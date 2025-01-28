@@ -120,6 +120,18 @@ class PythonParser:
       ]
       """
     )
+
+    instance_variable_query = PY_LANGUAGE.query("""
+      (
+        (assignment
+          left: (attribute
+            object: (identifier) @object.name
+            attribute: (identifier) @variable.name
+          )
+          right: (_)
+        ) @assignment
+      )
+    """)
         
     def __init__(self, file_path):
         # TODO: Separate parsing from summarisation
@@ -270,6 +282,27 @@ class PythonParser:
             return (module_path, actual_name or reference_name)
         else:
             return None
+
+    def get_class_variables(self, start_line: int, end_line: int) -> List[str]:
+        class_definition_bytes = self.file_lines[start_line - 1 : end_line + 1]
+        class_definition = "\n".join(
+            [line.decode("utf-8") for line in class_definition_bytes]
+        )
+        class_tree = parser.parse(class_definition.encode("utf-8"))
+
+        class_variables = set()
+        instance_variable_captures = PythonParser.instance_variable_query.matches(class_tree.root_node)
+        instance_variable_dicts = [capture[1] for capture in instance_variable_captures]
+        for instance_variable_data in instance_variable_dicts:
+            object_name = instance_variable_data["object.name"][0].text.decode("utf-8")
+            variable_name = instance_variable_data["variable.name"][0].text.decode("utf-8")
+
+            if object_name != 'self':
+                continue
+            
+            class_variables.add(variable_name)
+        
+        return list(class_variables)
 
     def get_top_level_variables(self):
         pass

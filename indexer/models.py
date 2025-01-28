@@ -93,7 +93,6 @@ class Entity(models.Model):
     class Type(models.TextChoices):
         FUNCTION = "function"
         CLASS = "class"
-        # This only includes top level variables, not variables inside functions or classes.
         VARIABLE = "variable"
         IMPORT_BLOCK = "import_block"
         CODE_BLOCK = "code_block"
@@ -168,6 +167,11 @@ class Entity(models.Model):
                 Reference.objects.get_or_create(from_entity=self, to_entity=referenced_class, type=Reference.Type.CLASS_INHERITANCE)
 
         # TODO: Add metaclass references
+
+        class_variables = parser.get_class_variables(self.start_line, self.end_line)
+        for class_variable in class_variables:
+            variable_entity, _ = Entity.objects.get_or_create(project=self.project, name=class_variable, file_path=self.file_path, start_line=self.start_line, end_line=self.end_line, type=Entity.Type.VARIABLE)
+            Reference.objects.get_or_create(from_entity=variable_entity, to_entity=self, type=Reference.Type.CLASS_VARIABLE)
     
     def generate_references_for_function(self):
         """
@@ -198,6 +202,7 @@ class Reference(models.Model):
     
     class Type(models.TextChoices):
         CLASS_METHOD = 'class_method'
+        CLASS_VARIABLE = 'class_variable'
         CLASS_INHERITANCE = 'class_inheritance'
         FUNCTION_PARAM = 'function_param'
 
