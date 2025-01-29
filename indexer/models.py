@@ -108,7 +108,7 @@ class Entity(models.Model):
     end_line = models.IntegerField()
     content_hash = models.CharField(max_length=64)
     level = models.IntegerField(default=0)
-    entities = models.ManyToManyField('self', symmetrical=False, related_name='parent_entities')
+    child_entities = models.ManyToManyField('self', symmetrical=False, related_name='parent_entities')
 
     class Meta:
         verbose_name_plural = "Entities"
