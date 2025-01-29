@@ -138,7 +138,7 @@ class Project(models.Model):
                 description += "\n\n"
 
             community_name, community_description = LLM.summarise_community(description)
-            community = Entity.objects.get_or_create(
+            community, _ = Entity.objects.get_or_create(
                 project=self,
                 name=community_name,
                 description=community_description,
