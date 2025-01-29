@@ -1,7 +1,8 @@
+import igraph
 import os
 
 from django.db import models
-
+from django.db.models import Q
 from indexer.parser import PythonParser
 
 class Project(models.Model):
@@ -74,7 +75,24 @@ class Project(models.Model):
 
         candidate = Entity.objects.filter(project=self, type=Entity.Type.CLASS, name=actual_class_name, file_path=import_path).first()
         return candidate    
-        
+
+    def level_to_graph(self, level: int):
+        level_graph = igraph.Graph(directed=True)
+        entities = Entity.objects.filter(project=self, level=level)
+        entity_ids = list(entities.values_list('id', flat=True))
+        entity_id_to_index_map = {entity_id: index for index, entity_id in enumerate(entity_ids)}
+        references = Reference.objects.filter(Q(from_entity__in=entity_ids) | Q(to_entity__in=entity_ids)).distinct()
+        reference_edge_pairs = [(entity_id_to_index_map[from_id], entity_id_to_index_map[to_id]) for (from_id, to_id) in references.values_list('from_entity_id', 'to_entity_id')]
+        pair_weights = []
+        for reference in references:
+            pair_weights.append(reference.weight)
+
+        level_graph.add_vertices(entity_ids)
+        level_graph.add_edges(reference_edge_pairs)
+        level_graph.es['weight'] = pair_weights
+
+        return level_graph
+
     def __str__(self):
         return self.name
 
@@ -200,16 +218,29 @@ class Entity(models.Model):
 class Reference(models.Model):
     from_entity = models.ForeignKey(Entity, on_delete=models.CASCADE, related_name="references")
     to_entity = models.ForeignKey(Entity, on_delete=models.CASCADE, related_name="referenced_by")
+    description = models.TextField()
     
     class Type(models.TextChoices):
         CLASS_METHOD = 'class_method'
         CLASS_VARIABLE = 'class_variable'
         CLASS_INHERITANCE = 'class_inheritance'
         FUNCTION_PARAM = 'function_param'
+        ENTITY_REFERENCE = 'entity_reference'
+
+    WEIGHT_MAP = {
+        Type.CLASS_METHOD: 1,
+        Type.CLASS_VARIABLE: 1,
+        Type.CLASS_INHERITANCE: 1,
+        Type.FUNCTION_PARAM: 0,
+        Type.ENTITY_REFERENCE: 0
+    }
 
     type = models.CharField(max_length=20, choices=Type.choices)
     metadata = models.JSONField(null=True)
-    # TODO: Add description field
-
+    
     def __str__(self):
         return f"{self.from_entity.name} references {self.to_entity.name}"
+    
+    @property
+    def weight(self):
+        return self.WEIGHT_MAP[self.type]
