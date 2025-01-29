@@ -1,5 +1,6 @@
+import json
 import os
-from typing import Dict, cast
+from typing import Any, Dict, Literal, cast
 
 from openai import OpenAI
 from openai.types.beta.thread_create_params import Message
@@ -11,6 +12,27 @@ class LLM:
         api_key=os.environ.get("OPENAI_API_KEY"),
     )
 
+    @classmethod
+    def prompt(cls, prompt_str: str, output_format: Literal['str', 'json']='str') -> str | Dict[str, Any]:
+        messages = [Message(content=prompt_str, role="user")]
+        model_kwargs = {
+            "model": "gpt-4o-mini",
+            "messages": messages,
+            "temperature": 0,
+            "seed": 1,
+        }
+        if output_format == 'json':
+            model_kwargs['response_format'] = {"type": "json_object"}
+
+        completion = cls.client.chat.completions.create(**model_kwargs)
+        chat_response = cast(str, completion.choices[0].message.content)
+
+        if output_format == 'json':
+            data = json.loads(chat_response)
+            return data
+        
+        return chat_response
+    
     @classmethod
     def get_embedding_vector(cls, text: str) -> list:
         response = cls.client.embeddings.create(
@@ -32,14 +54,7 @@ class LLM:
         Look at the following {entity_type} called "{entity_name}" and give a semantic summary of what it does in not more than 50 words:\n\n
         {entity_body}
         """
-        messages = [Message(content=summarise_prompt, role="user")]
-        completion = cls.client.chat.completions.create(
-            model="o1-mini",
-            messages=messages,  # type: ignore
-            seed=1,
-        )
-
-        return cast(str, completion.choices[0].message.content)
+        return cls.prompt(summarise_prompt)
 
     @classmethod
     def summarise_reference_to_other_concept(
@@ -52,15 +67,7 @@ class LLM:
           Referenced entitiy definition: {data['referenced_entity_definition'] if data.get('referenced_entity_definition') else 'Not provided'}
           Referenced entity summary: {data['referenced_entity_summary'] if data.get('referenced_entity_summary') else 'Not provided'}
         """
-        messages = [Message(content=summarise_prompt, role="user")]
-        completion = cls.client.chat.completions.create(
-            model="gpt-4o-mini",
-            messages=messages,  # type: ignore
-            temperature=0,
-            seed=1,
-        )
-
-        return cast(str, completion.choices[0].message.content)
+        return cls.prompt(summarise_prompt)
    
     @classmethod
     def summarise_community(
@@ -69,31 +76,18 @@ class LLM:
     ) -> tuple[str, str]:
         # Here we want to summarise the community description in 50 words
         # And also name the community
-        summarise_prompt = f"""
-        Look at the following community description and give a semantic summary of what it does in not more than 50 words:\n\n
-        {community_description}
-        """
-        messages = [Message(content=summarise_prompt, role="user")]
-        completion = cls.client.chat.completions.create(
-            model="o1-mini",
-            messages=messages,  # type: ignore
-            seed=1,
-        )
-
-        description = cast(str, completion.choices[0].message.content)
         name_prompt = f"""
         Based on the description below, what would you name this community?
         If the community is clustered around a particular class, just return the 
         name of the class
         {community_description}
         """
-        messages = [Message(content=name_prompt, role="user")]
-        completion = cls.client.chat.completions.create(
-            model="o1-mini",
-            messages=messages,  # type: ignore
-            seed=1,
-        )
+        summarise_prompt = f"""
+        Look at the following community description and give a semantic summary of what it does in not more than 50 words:\n\n
+        {community_description}
+        """
 
-        name = cast(str, completion.choices[0].message.content)
+        name = cls.prompt(name_prompt)
+        description = cls.prompt(summarise_prompt)
 
         return name, description
