@@ -36,8 +36,43 @@ class LLM:
         completion = cls.client.chat.completions.create(
             model="o1-mini",
             messages=messages,  # type: ignore
-            temperature=0,
             seed=1,
         )
 
         return cast(str, completion.choices[0].message.content)
+
+    @classmethod
+    def summarise_community(
+        cls,
+        community_description: str,
+    ) -> tuple[str, str]:
+        # Here we want to summarise the community description in 50 words
+        # And also name the community
+        summarise_prompt = f"""
+        Look at the following community description and give a semantic summary of what it does in not more than 50 words:\n\n
+        {community_description}
+        """
+        messages = [Message(content=summarise_prompt, role="user")]
+        completion = cls.client.chat.completions.create(
+            model="o1-mini",
+            messages=messages,  # type: ignore
+            seed=1,
+        )
+
+        description = cast(str, completion.choices[0].message.content)
+        name_prompt = f"""
+        Based on the description below, what would you name this community?
+        If the community is clustered around a particular class, just return the 
+        name of the class
+        {community_description}
+        """
+        messages = [Message(content=name_prompt, role="user")]
+        completion = cls.client.chat.completions.create(
+            model="o1-mini",
+            messages=messages,  # type: ignore
+            seed=1,
+        )
+
+        name = cast(str, completion.choices[0].message.content)
+
+        return name, description

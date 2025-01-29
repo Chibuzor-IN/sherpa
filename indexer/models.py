@@ -1,8 +1,11 @@
 import igraph
+import leidenalg as la
 import os
 
 from django.db import models
 from django.db.models import Q
+
+from indexer.llm import LLM
 from indexer.parser import PythonParser
 
 class Project(models.Model):
@@ -80,7 +83,12 @@ class Project(models.Model):
         level_graph = igraph.Graph(directed=True)
         entities = Entity.objects.filter(project=self, level=level)
         entity_ids = list(entities.values_list('id', flat=True))
-        entity_id_to_index_map = {entity_id: index for index, entity_id in enumerate(entity_ids)}
+        entity_id_to_index_map = {}
+        index_to_entity_id_map = {}
+        for index, entity_id in enumerate(entity_ids):
+            entity_id_to_index_map[entity_id] = index
+            index_to_entity_id_map[index] = entity_id
+                                          
         references = Reference.objects.filter(Q(from_entity__in=entity_ids) | Q(to_entity__in=entity_ids)).distinct()
         reference_edge_pairs = [(entity_id_to_index_map[from_id], entity_id_to_index_map[to_id]) for (from_id, to_id) in references.values_list('from_entity_id', 'to_entity_id')]
         pair_weights = []
@@ -91,10 +99,54 @@ class Project(models.Model):
         level_graph.add_edges(reference_edge_pairs)
         level_graph.es['weight'] = pair_weights
 
-        return level_graph
+        return {
+            'graph': level_graph,
+            'entity_id_to_index_map': entity_id_to_index_map,
+            'index_to_entity_id_map': index_to_entity_id_map
+        }
 
     def rollup_graph(self, level: int):
-        pass
+        # To rollup a graph, we need to detect communities in the graph
+        # and then create a new entity for each community
+        # by combining the entities in the community
+
+        level_data = self.level_to_graph(level)
+        level_graph = level_data['graph']
+        index_to_entity_id_map = level_data['index_to_entity_id_map']
+
+        partitions = la.find_partition(level_graph, la.ModularityVertexPartition)
+        for partition in partitions:
+            entity_ids = [index_to_entity_id_map[index] for index in partition]
+            partition_entities = Entity.objects.filter(id__in=entity_ids)
+            partition_references = Reference.objects.filter(from_entity__in=entity_ids, to_entity__in=entity_ids).distinct()
+            reference_summaries_map = {}
+            for reference in partition_references:
+                if reference.from_entity_id not in reference_summaries_map:
+                    reference_summaries_map[reference.from_entity_id] = []
+                reference_summaries_map[reference.from_entity_id].append(reference.description)
+
+            # We want to generate a text description for the community
+            # by concatenating the descriptions of the entities in the community and 
+            # the references between them.
+            # We then summarise the text description using the LLM and also name the community
+            # using the LLM
+            description = ""
+            for entity in partition_entities:
+                description += entity.summary
+                if entity.id in reference_summaries_map:
+                    description += "\nReferences:" + "\n".join(reference_summaries_map[entity.id])
+                description += "\n\n"
+
+            community_name, community_description = LLM.summarise_community(description)
+            community = Entity.objects.get_or_create(
+                project=self,
+                name=community_name,
+                description=community_description,
+                level=level+1,
+                type=Entity.Type.HIGHER_LEVEL_ENTITY
+            )
+            community.child_entities.set(partition_entities)
+                
 
     def __str__(self):
         return self.name
@@ -103,11 +155,16 @@ class Entity(models.Model):
     project = models.ForeignKey(Project, on_delete=models.CASCADE, related_name="entities")
     name = models.CharField(max_length=255)
     description = models.TextField()
-    file_path = models.CharField(max_length=4096)
-    start_line = models.IntegerField()
-    end_line = models.IntegerField()
-    content_hash = models.CharField(max_length=64)
     level = models.IntegerField(default=0)
+
+    # Level 0 entities are the ones that are directly parsed from the codebase
+    # Level 0 properties
+    file_path = models.CharField(max_length=4096, null=True)
+    start_line = models.IntegerField(null=True)
+    end_line = models.IntegerField(null=True)
+    content_hash = models.CharField(max_length=64, null=True)
+    
+    # Higher order entity properties
     child_entities = models.ManyToManyField('self', symmetrical=False, related_name='parent_entities')
 
     class Meta:
@@ -127,7 +184,11 @@ class Entity(models.Model):
     updated_at = models.DateTimeField(auto_now=True)
 
     def __str__(self):
-        return f"{self.type}: {self.name} ({self.file_path}:{self.start_line}-{self.end_line})"
+        return f"{self.type}: {self.name} ({self.file_path}:{self.start_line}-{self.end_line})" if self.level == 0 else f"{self.type}: {self.name}"
+    
+    @property
+    def summary(self):
+        return f"{self.type}: {self.name}\n{self.description}"
     
     @staticmethod
     def generate_entities_at_file_path(project, relative_file_path):
