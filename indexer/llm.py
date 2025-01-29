@@ -16,9 +16,8 @@ class LLM:
     def prompt(cls, prompt_str: str, output_format: Literal['str', 'json']='str') -> str | Dict[str, Any]:
         messages = [Message(content=prompt_str, role="user")]
         model_kwargs = {
-            "model": "gpt-4o-mini",
+            "model": "o1-mini",
             "messages": messages,
-            "temperature": 0,
             "seed": 1,
         }
         if output_format == 'json':
