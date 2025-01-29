@@ -76,18 +76,17 @@ class LLM:
     ) -> tuple[str, str]:
         # Here we want to summarise the community description in 50 words
         # And also name the community
-        name_prompt = f"""
-        Based on the description below, what would you name this community?
+        prompt = f"""
+        Look at the following community description and give a semantic summary of what it does
+        and name the community?
         If the community is clustered around a particular class, just return the 
         name of the class
-        {community_description}
-        """
-        summarise_prompt = f"""
-        Look at the following community description and give a semantic summary of what it does in not more than 50 words:\n\n
-        {community_description}
+        {community_description}.
+        Return a JSON object with the keys 'name' and 'description'
         """
 
-        name = cls.prompt(name_prompt)
-        description = cls.prompt(summarise_prompt)
+        data = cls.prompt(prompt, 'json')
+        name = data['name']
+        description = data['description']
 
         return name, description
