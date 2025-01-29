@@ -234,29 +234,61 @@ class Entity(models.Model):
         This method assumes the whole codebase has been indexed already.
         """
         assert self.type == Entity.Type.CLASS
+        file_path = os.path.join(self.project.root_dir, self.file_path)
+        parser = PythonParser(file_path)
         class_methods = Entity.objects.filter(project=self.project, type=Entity.Type.FUNCTION, file_path=self.file_path, start_line__gt=self.start_line, end_line__lte=self.end_line)
         for method in class_methods:
-            Reference.objects.get_or_create(from_entity=method, to_entity=self, type=Reference.Type.CLASS_METHOD)
+            description = LLM.summarise_reference_to_other_concept({
+                'source_name': method.name,
+                'source_type': method.type,
+                'reference_type': Reference.Type.CLASS_METHOD,
+                'source_summary': method.summary,
+                'reference_name': self.name,
+                'referenced_entity_definition': parser.get_lines(self.start_line, self.end_line)
+            })
+            Reference.objects.update_or_create(from_entity=method, to_entity=self, type=Reference.Type.CLASS_METHOD, defaults={"description": description})
         
         nested_classes = Entity.objects.filter(project=self.project, type=Entity.Type.CLASS, file_path=self.file_path, start_line__gt=self.start_line, end_line__lte=self.end_line)
         for nested_class in nested_classes:
-            Reference.objects.get_or_create(from_entity=nested_class, to_entity=self, type=Reference.Type.CLASS_INHERITANCE)
+            description = LLM.summarise_reference_to_other_concept({
+                'source_name': nested_class.name,
+                'source_type': nested_class.type,
+                'reference_type': Reference.Type.NESTED_CLASS,
+                'source_summary': nested_class.summary,
+                'reference_name': self.name,
+                'referenced_entity_definition': parser.get_lines(self.start_line, self.end_line)
+            })
+            Reference.objects.update_or_create(from_entity=nested_class, to_entity=self, type=Reference.Type.NESTED_CLASS, defaults={"description": description})
         
-        file_path = os.path.join(self.project.root_dir, self.file_path)
-        parser = PythonParser(file_path)
         # TODO: Consider extracting the base classes at entity generation time
         base_classes = parser.get_base_classes(self.start_line, self.end_line)
         for base_class in base_classes:
             referenced_class = self.project.resolve_class_entity(base_class, self.file_path)
             if referenced_class:
-                Reference.objects.get_or_create(from_entity=self, to_entity=referenced_class, type=Reference.Type.CLASS_INHERITANCE)
+                description = LLM.summarise_reference_to_other_concept({
+                    'source_name': self.name,
+                    'source_type': self.type,
+                    'reference_type': Reference.Type.CLASS_INHERITANCE,
+                    'source_summary': self.summary,
+                    'reference_name': referenced_class.name,
+                    'referenced_entity_summary': referenced_class.summary
+                })
+                Reference.objects.update_or_create(from_entity=self, to_entity=referenced_class, type=Reference.Type.CLASS_INHERITANCE, defaults={"description": description})
 
         # TODO: Add metaclass references
 
         class_variables = parser.get_class_variables(self.start_line, self.end_line)
         for class_variable in class_variables:
-            variable_entity, _ = Entity.objects.get_or_create(project=self.project, name=class_variable, file_path=self.file_path, start_line=self.start_line, end_line=self.end_line, type=Entity.Type.VARIABLE)
-            Reference.objects.get_or_create(from_entity=variable_entity, to_entity=self, type=Reference.Type.CLASS_VARIABLE)
+            variable_entity, _ = Entity.objects.update_or_create(project=self.project, name=class_variable, file_path=self.file_path, start_line=self.start_line, end_line=self.end_line, type=Entity.Type.VARIABLE)
+            description = LLM.summarise_reference_to_other_concept({
+                'source_name': variable_entity.name,
+                'source_type': variable_entity.type,
+                'reference_type': Reference.Type.CLASS_VARIABLE,
+                'source_summary': variable_entity.summary,
+                'reference_name': variable_entity.name,
+                'referenced_entity_definition': parser.get_lines(self.start_line, self.end_line)
+            })
+            Reference.objects.update_or_create(from_entity=variable_entity, to_entity=self, type=Reference.Type.CLASS_VARIABLE, defaults={"description": description})
     
     def generate_references_for_function(self):
         """
@@ -270,7 +302,15 @@ class Entity(models.Model):
         for param_name, param_type in function_params.items():
             referenced_class = self.project.resolve_class_entity(param_type, self.file_path)
             if referenced_class:
-                Reference.objects.get_or_create(from_entity=self, to_entity=referenced_class, type=Reference.Type.FUNCTION_PARAM, metadata={"param_name": param_name})
+                description = LLM.summarise_reference_to_other_concept({
+                    'source_name': self.name,
+                    'source_type': self.type,
+                    'reference_type': Reference.Type.FUNCTION_PARAM,
+                    'source_summary': self.summary,
+                    'reference_name': referenced_class.name,
+                    'referenced_entity_summary': referenced_class.summary
+                })
+                Reference.objects.update_or_create(from_entity=self, to_entity=referenced_class, type=Reference.Type.FUNCTION_PARAM, metadata={"param_name": param_name}, defaults={"description": description})
 
     def generate_references(self):
         """
@@ -289,12 +329,14 @@ class Reference(models.Model):
     class Type(models.TextChoices):
         CLASS_METHOD = 'class_method'
         CLASS_VARIABLE = 'class_variable'
+        NESTED_CLASS = 'nested_class'
         CLASS_INHERITANCE = 'class_inheritance'
         FUNCTION_PARAM = 'function_param'
         ENTITY_REFERENCE = 'entity_reference'
 
     WEIGHT_MAP = {
         Type.CLASS_METHOD: 1,
+        Type.NESTED_CLASS: 1,
         Type.CLASS_VARIABLE: 1,
         Type.CLASS_INHERITANCE: 1,
         Type.FUNCTION_PARAM: 0,

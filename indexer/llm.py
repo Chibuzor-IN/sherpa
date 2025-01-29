@@ -1,5 +1,5 @@
 import os
-from typing import cast
+from typing import Dict, cast
 
 from openai import OpenAI
 from openai.types.beta.thread_create_params import Message
@@ -41,6 +41,27 @@ class LLM:
 
         return cast(str, completion.choices[0].message.content)
 
+    @classmethod
+    def summarise_reference_to_other_concept(
+        cls, data: Dict[str, str]
+    ) -> str:
+        summarise_prompt = f"""
+          Given the following reference to another concept in the code, provide a summary of how the concept is used in the code snippet.
+          The reference is from {data['source_name']} of type {data['source_type']} to {data['reference_name']} with the source entity summarised as : {data['source_summary']}
+          and the type of refernce is {data['reference_type']}.
+          Referenced entitiy definition: {data['referenced_entity_definition'] if data.get('referenced_entity_definition') else 'Not provided'}
+          Referenced entity summary: {data['referenced_entity_summary'] if data.get('referenced_entity_summary') else 'Not provided'}
+        """
+        messages = [Message(content=summarise_prompt, role="user")]
+        completion = cls.client.chat.completions.create(
+            model="gpt-4o-mini",
+            messages=messages,  # type: ignore
+            temperature=0,
+            seed=1,
+        )
+
+        return cast(str, completion.choices[0].message.content)
+   
     @classmethod
     def summarise_community(
         cls,
