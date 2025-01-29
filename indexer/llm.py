@@ -34,7 +34,7 @@ class LLM:
         """
         messages = [Message(content=summarise_prompt, role="user")]
         completion = cls.client.chat.completions.create(
-            model="gpt-4o-mini",
+            model="o1-mini",
             messages=messages,  # type: ignore
             temperature=0,
             seed=1,
