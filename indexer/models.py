@@ -93,6 +93,9 @@ class Project(models.Model):
 
         return level_graph
 
+    def rollup_graph(self, level: int):
+        pass
+
     def __str__(self):
         return self.name
 
@@ -105,6 +108,7 @@ class Entity(models.Model):
     end_line = models.IntegerField()
     content_hash = models.CharField(max_length=64)
     level = models.IntegerField(default=0)
+    entities = models.ManyToManyField('self', symmetrical=False, related_name='parent_entities')
 
     class Meta:
         verbose_name_plural = "Entities"
@@ -115,6 +119,7 @@ class Entity(models.Model):
         VARIABLE = "variable"
         IMPORT_BLOCK = "import_block"
         CODE_BLOCK = "code_block"
+        HIGHER_LEVEL_ENTITY = "higher_level_entity"
 
     type = models.CharField(max_length=20, choices=Type.choices)
 
@@ -237,7 +242,7 @@ class Reference(models.Model):
 
     type = models.CharField(max_length=20, choices=Type.choices)
     metadata = models.JSONField(null=True)
-    
+
     def __str__(self):
         return f"{self.from_entity.name} references {self.to_entity.name}"
     
