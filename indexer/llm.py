@@ -13,10 +13,10 @@ class LLM:
     )
 
     @classmethod
-    def prompt(cls, prompt_str: str, output_format: Literal['str', 'json']='str') -> str | Dict[str, Any]:
+    def prompt(cls, prompt_str: str, output_format: Literal['str', 'json']='str', model='o1-mini') -> str | Dict[str, Any]:
         messages = [Message(content=prompt_str, role="user")]
         model_kwargs = {
-            "model": "o1-mini",
+            "model": model,
             "messages": messages,
             "seed": 1,
         }
@@ -84,7 +84,7 @@ class LLM:
         Return a JSON object with the keys 'name' and 'description'
         """
 
-        data = cls.prompt(prompt, 'json')
+        data = cls.prompt(prompt, output_format='json', model='gpt-4o')
         name = data['name']
         description = data['description']
 
