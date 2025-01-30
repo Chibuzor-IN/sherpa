@@ -1,6 +1,6 @@
 import json
 import os
-from typing import Any, Dict, Literal, cast
+from typing import Any, Dict, List, Literal, cast
 
 from openai import OpenAI
 from openai.types.beta.thread_create_params import Message
@@ -68,6 +68,18 @@ class LLM:
         """
         return cls.prompt(summarise_prompt)
    
+    @classmethod
+    def summarise_reference_list_between_concepts(cls, source_entity: Dict[str, Any], target_entity: Dict[str, Any], references: List[Dict[str, Any]]) -> str:
+        prompt = f"""
+        Given the following reference list between two concepts, provide a summary of how the concepts are related.
+        The source entity is {source_entity['name']} summarised as : {source_entity['description']}
+        The target entity is {target_entity['name']} summarised as : {target_entity['description']}
+        The references are:
+        {references}
+        """
+
+        return cls.prompt(prompt)
+    
     @classmethod
     def summarise_community(
         cls,
