@@ -1,3 +1,4 @@
+from typing import cast
 import igraph
 import leidenalg as la
 import os
@@ -105,7 +106,7 @@ class Project(models.Model):
             'index_to_entity_id_map': index_to_entity_id_map
         }
 
-    def rollup_graph(self, level: int):
+    def rollup_graph(self, level: int) -> bool:
         # To rollup a graph, we need to detect communities in the graph
         # and then create a new entity for each community
         # by combining the entities in the community
@@ -113,8 +114,10 @@ class Project(models.Model):
         level_data = self.level_to_graph(level)
         level_graph = level_data['graph']
         index_to_entity_id_map = level_data['index_to_entity_id_map']
+        new_level = level + 1
 
         partitions = la.find_partition(level_graph, la.ModularityVertexPartition, weights="weight")
+        created_communities = cast(list[Entity], [])
         for partition in partitions:
             entity_ids = [index_to_entity_id_map[index] for index in partition]
             partition_entities = Entity.objects.filter(id__in=entity_ids)
@@ -142,12 +145,17 @@ class Project(models.Model):
                 project=self,
                 name=community_name,
                 description=community_description,
-                level=level+1,
+                level=new_level,
                 type=Entity.Type.HIGHER_LEVEL_ENTITY
             )
             community.child_entities.set(partition_entities)
-                
+            created_communities.append(community)
+        
+        for community in created_communities:
+            community.generate_references()
 
+        return True
+    
     def __str__(self):
         return self.name
 
@@ -312,11 +320,37 @@ class Entity(models.Model):
                 })
                 Reference.objects.update_or_create(from_entity=self, to_entity=referenced_class, type=Reference.Type.FUNCTION_PARAM, metadata={"param_name": param_name}, defaults={"description": description})
 
+    def generate_references_for_higher_level_entity(self):
+        # TODO: Optimize this method
+        assert self.type == Entity.Type.HIGHER_LEVEL_ENTITY
+        other_entities = Entity.objects.filter(project=self.project, level=self.level).exclude(id=self.id)
+
+        for other_entity in other_entities:
+            reference_list = Reference.objects.filter(from_entity__in=self.child_entities.all(), to_entity__in=other_entity.child_entities.all())
+            if not reference_list:
+                continue
+            
+            serialized_reference_list = [
+                {
+                    'from_entity': reference.from_entity.name,
+                    'to_entity': reference.to_entity.name,
+                    'description': reference.description
+                } for reference in reference_list
+            ]
+            summarised_reference = LLM.summarise_reference_list_between_concepts(
+                {'name': self.name, 'description': self.description},
+                {'name': other_entity.name, 'description': other_entity.description}, 
+                serialized_reference_list
+            )
+            Reference.objects.update_or_create(from_entity=self, to_entity=other_entity, type=Reference.Type.ENTITY_REFERENCE, defaults={"description": summarised_reference, "weight": sum([reference.weight for reference in reference_list])})
+    
     def generate_references(self):
         """
         Generate references for this entity.
         """
-        if self.type == Entity.Type.CLASS:
+        if self.type == Entity.Type.HIGHER_LEVEL_ENTITY:
+            self.generate_references_for_higher_level_entity()
+        elif self.type == Entity.Type.CLASS:
             self.generate_references_for_class()
         elif self.type == Entity.Type.FUNCTION:
             self.generate_references_for_function()
@@ -325,6 +359,7 @@ class Reference(models.Model):
     from_entity = models.ForeignKey(Entity, on_delete=models.CASCADE, related_name="references")
     to_entity = models.ForeignKey(Entity, on_delete=models.CASCADE, related_name="referenced_by")
     description = models.TextField()
+    weight = models.IntegerField(default=1)
     
     class Type(models.TextChoices):
         CLASS_METHOD = 'class_method'
@@ -334,13 +369,14 @@ class Reference(models.Model):
         FUNCTION_PARAM = 'function_param'
         ENTITY_REFERENCE = 'entity_reference'
 
+    # We intentionally omit ENTITY_REFERENCE from the WEIGHT_MAP
+    # because we want to give it a sum of the aggregated weights
     WEIGHT_MAP = {
         Type.CLASS_METHOD: 2,
         Type.NESTED_CLASS: 2,
         Type.CLASS_VARIABLE: 2,
         Type.CLASS_INHERITANCE: 2,
-        Type.FUNCTION_PARAM: 1,
-        Type.ENTITY_REFERENCE: 1
+        Type.FUNCTION_PARAM: 1
     }
 
     type = models.CharField(max_length=20, choices=Type.choices)
@@ -349,6 +385,6 @@ class Reference(models.Model):
     def __str__(self):
         return f"{self.from_entity.name} references {self.to_entity.name}"
     
-    @property
-    def weight(self):
-        return self.WEIGHT_MAP[self.type]
+    def save(self, *args, **kwargs):
+        self.weight = self.WEIGHT_MAP.get(self.type, 1)
+        super().save(*args, **kwargs)
