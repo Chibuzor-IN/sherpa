@@ -91,7 +91,8 @@ class LLM:
         Look at the following community description and give a semantic summary of what it does
         and name the community?
         If the community is clustered around a particular class, just return the 
-        name of the class
+        name of the class, but for higher level concepts come up with a name that
+        captures the essence of the community.
         {community_description}.
         Return a JSON object with the keys 'name' and 'description'
         """

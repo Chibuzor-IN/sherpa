@@ -8,6 +8,7 @@ from django.db.models import Q
 
 from indexer.llm import LLM
 from indexer.parser import PythonParser
+from indexer.utils import compute_resolution_param
 
 class Project(models.Model):
     name = models.CharField(max_length=255)
@@ -102,6 +103,7 @@ class Project(models.Model):
 
         return {
             'graph': level_graph,
+            'labels': [entity.name for entity in entities],
             'entity_id_to_index_map': entity_id_to_index_map,
             'index_to_entity_id_map': index_to_entity_id_map
         }
@@ -116,7 +118,9 @@ class Project(models.Model):
         index_to_entity_id_map = level_data['index_to_entity_id_map']
         new_level = level + 1
 
-        partitions = la.find_partition(level_graph, la.ModularityVertexPartition, weights="weight")
+        node_count = level_graph.vcount()
+        
+        partitions = la.find_partition(level_graph, la.RBConfigurationVertexPartition, resolution_parameter=compute_resolution_param(node_count), weights="weight")
         created_communities = cast(list[Entity], [])
         for partition in partitions:
             entity_ids = [index_to_entity_id_map[index] for index in partition]
