@@ -114,7 +114,7 @@ class Project(models.Model):
         level_graph = level_data['graph']
         index_to_entity_id_map = level_data['index_to_entity_id_map']
 
-        partitions = la.find_partition(level_graph, la.ModularityVertexPartition)
+        partitions = la.find_partition(level_graph, la.ModularityVertexPartition, weights="weight")
         for partition in partitions:
             entity_ids = [index_to_entity_id_map[index] for index in partition]
             partition_entities = Entity.objects.filter(id__in=entity_ids)
@@ -335,12 +335,12 @@ class Reference(models.Model):
         ENTITY_REFERENCE = 'entity_reference'
 
     WEIGHT_MAP = {
-        Type.CLASS_METHOD: 1,
-        Type.NESTED_CLASS: 1,
-        Type.CLASS_VARIABLE: 1,
-        Type.CLASS_INHERITANCE: 1,
-        Type.FUNCTION_PARAM: 0,
-        Type.ENTITY_REFERENCE: 0
+        Type.CLASS_METHOD: 2,
+        Type.NESTED_CLASS: 2,
+        Type.CLASS_VARIABLE: 2,
+        Type.CLASS_INHERITANCE: 2,
+        Type.FUNCTION_PARAM: 1,
+        Type.ENTITY_REFERENCE: 1
     }
 
     type = models.CharField(max_length=20, choices=Type.choices)
