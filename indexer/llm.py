@@ -84,18 +84,25 @@ class LLM:
     def summarise_community(
         cls,
         community_description: str,
+        is_higher_level: bool = False,
     ) -> tuple[str, str]:
         # Here we want to summarise the community description in 50 words
         # And also name the community
         prompt = f"""
         Look at the following community description and give a semantic summary of what it does
         and name the community?
+        Try to understand the description and come up with a concise name that captures the essence of the community
+        {community_description}.
+        Return a JSON object with the keys 'name' and 'description'
+        """ if is_higher_level else f"""
+        Look at the following community description and give a semantic summary of what it does
+        and name the community?
         If the community is clustered around a particular class, just return the 
-        name of the class, but for higher level concepts come up with a name that
-        captures the essence of the community.
+        name of the class
         {community_description}.
         Return a JSON object with the keys 'name' and 'description'
         """
+
 
         data = cls.prompt(prompt, output_format='json', model='gpt-4o')
         name = data['name']

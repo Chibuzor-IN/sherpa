@@ -144,7 +144,7 @@ class Project(models.Model):
                     description += "\nReferences:" + "\n".join(reference_summaries_map[entity.id])
                 description += "\n\n"
 
-            community_name, community_description = LLM.summarise_community(description)
+            community_name, community_description = LLM.summarise_community(description, is_higher_level=level > 0)
             community, _ = Entity.objects.get_or_create(
                 project=self,
                 name=community_name,
