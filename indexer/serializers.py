@@ -5,7 +5,7 @@ from indexer.models import Project, Entity, Reference
 class ReferenceSerializer(serializers.ModelSerializer):
     class Meta:
         model = Reference
-        fields = ['to_entity', 'type']
+        fields = ['to_entity', 'type', 'description']
 
 class EntitySerializer(serializers.ModelSerializer):
     
@@ -13,7 +13,7 @@ class EntitySerializer(serializers.ModelSerializer):
 
     class Meta:
         model = Entity
-        fields = ['id', 'name', 'type', 'description', 'references']
+        fields = ['id', 'name', 'type', 'level', 'description', 'references']
 
     def get_references(self, instance: Entity):
         references = Reference.objects.filter(from_entity=instance)
