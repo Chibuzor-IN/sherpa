@@ -6,9 +6,11 @@ import os
 from django.db import models
 from django.db.models import Q
 
-from indexer.llm import LLM
+from indexer.llm import EMBEDDING_VECTOR_SIZE, LLM
 from indexer.parser import PythonParser
 from indexer.utils import compute_resolution_param
+
+# from pgvector.django import VectorField # type: ignore
 
 class Project(models.Model):
     name = models.CharField(max_length=255)
@@ -167,7 +169,11 @@ class Entity(models.Model):
     project = models.ForeignKey(Project, on_delete=models.CASCADE, related_name="entities")
     name = models.CharField(max_length=255)
     description = models.TextField()
+    description_summary = models.TextField(null=True)
     level = models.IntegerField(default=0)
+
+    # description_embedding = VectorField(dimensions=EMBEDDING_VECTOR_SIZE, blank=True, null=True)
+    # description_summary_embedding = VectorField(dimensions=EMBEDDING_VECTOR_SIZE, blank=True, null=True)
 
     # Level 0 entities are the ones that are directly parsed from the codebase
     # Level 0 properties
@@ -201,6 +207,10 @@ class Entity(models.Model):
     @property
     def summary(self):
         return f"{self.type}: {self.name}\n{self.description}"
+    
+    @property
+    def full_path(self):
+        return os.path.join(self.project.root_dir, self.file_path)
     
     @staticmethod
     def generate_entities_at_file_path(project, relative_file_path):
@@ -362,7 +372,10 @@ class Entity(models.Model):
 class Reference(models.Model):
     from_entity = models.ForeignKey(Entity, on_delete=models.CASCADE, related_name="references")
     to_entity = models.ForeignKey(Entity, on_delete=models.CASCADE, related_name="referenced_by")
+    
     description = models.TextField()
+    # description_embedding = VectorField(dimensions=EMBEDDING_VECTOR_SIZE, blank=True, null=True)
+
     weight = models.IntegerField(default=1)
     
     class Type(models.TextChoices):

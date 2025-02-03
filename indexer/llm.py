@@ -5,7 +5,7 @@ from typing import Any, Dict, List, Literal, cast
 from openai import OpenAI
 from openai.types.beta.thread_create_params import Message
 
-EMBEDDING_VECTOR_SIZE = 1536
+EMBEDDING_VECTOR_SIZE = 3072
 
 class LLM:
     client = OpenAI(
