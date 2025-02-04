@@ -3,10 +3,11 @@ import igraph
 import leidenalg as la
 import os
 
+from django.conf import settings
 from django.db import models
 from django.db.models import Q
 
-from indexer.llm import EMBEDDING_VECTOR_SIZE, LLM
+from indexer.llm import LLM
 from indexer.parser import PythonParser
 from indexer.utils import compute_resolution_param
 
@@ -188,8 +189,8 @@ class Entity(models.Model):
     description_summary = models.TextField(null=True)
     level = models.IntegerField(default=0)
 
-    description_embedding = VectorField(dimensions=EMBEDDING_VECTOR_SIZE, blank=True, null=True)
-    description_summary_embedding = VectorField(dimensions=EMBEDDING_VECTOR_SIZE, blank=True, null=True)
+    description_embedding = VectorField(dimensions=settings.EMBEDDING_VECTOR_SIZE, blank=True, null=True)
+    description_summary_embedding = VectorField(dimensions=settings.EMBEDDING_VECTOR_SIZE, blank=True, null=True)
 
     # Level 0 entities are the ones that are directly parsed from the codebase
     # Level 0 properties
@@ -411,7 +412,7 @@ class Reference(models.Model):
     to_entity = models.ForeignKey(Entity, on_delete=models.CASCADE, related_name="referenced_by")
     
     description = models.TextField()
-    description_embedding = VectorField(dimensions=EMBEDDING_VECTOR_SIZE, blank=True, null=True)
+    description_embedding = VectorField(dimensions=settings.EMBEDDING_VECTOR_SIZE, blank=True, null=True)
 
     weight = models.IntegerField(default=1)
     

@@ -1,11 +1,12 @@
 import json
 import os
+
 from typing import Any, Dict, List, Literal, cast
+
+from django.conf import settings
 
 from openai import OpenAI
 from openai.types.beta.thread_create_params import Message
-
-EMBEDDING_VECTOR_SIZE = 3072
 
 class LLM:
     client = OpenAI(
@@ -39,7 +40,7 @@ class LLM:
             # TODO: Move to constant
             model="text-embedding-3-large",
             encoding_format="float",
-            dimensions=EMBEDDING_VECTOR_SIZE,
+            dimensions=settings.EMBEDDING_VECTOR_SIZE,
         )
         embeddings = response.data
         return cast(List[List[float]], [item.embedding for item in embeddings])
