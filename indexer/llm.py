@@ -44,6 +44,18 @@ class LLM:
         )
         embeddings = response.data
         return cast(List[List[float]], [item.embedding for item in embeddings])
+    
+    @classmethod
+    async def aget_embedding_vectors(cls, text: List[str]) -> List[List[float]]:
+        response = cls.client.embeddings.create(
+            input=text,
+            # TODO: Move to constant
+            model="text-embedding-3-large",
+            encoding_format="float",
+            dimensions=settings.EMBEDDING_VECTOR_SIZE,
+        )
+        embeddings = response.data
+        return cast(List[List[float]], [item.embedding for item in embeddings])
 
     @classmethod
     def summarise_entity(
