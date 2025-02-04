@@ -45,7 +45,7 @@ class VectorStore(BaseVectorStore):
         candidate_entities = self.entities.filter(id__in=self.id_filter_list) if self.id_filter_list else self.entities
         top_k_relevant_entities = candidate_entities.annotate(
             distance=CosineDistance('description_embedding', query_embedding)
-        ).order_by('distance').limit(k)
+        ).order_by('distance')[:k]
 
         result = []
         for entity in top_k_relevant_entities:
@@ -55,7 +55,7 @@ class VectorStore(BaseVectorStore):
                 document=VectorStoreDocument(
                     id=str(entity.id),
                     text=text,
-                    vector=entity.description_embedding,
+                    vector=entity.description_embedding.tolist(),
                     attributes={"type": entity.type},
                 ),
                 score=1 - abs(entity.distance),
@@ -83,6 +83,6 @@ class VectorStore(BaseVectorStore):
         if entity:
             parser = self._get_parser_for_entity(entity.id)
             text = parser.get_lines(entity.start_line, entity.end_line)
-            return VectorStoreDocument(id=id, text=text, vector=entity.description_embedding, attributes={"type": entity.type})
+            return VectorStoreDocument(id=id, text=text, vector=entity.description_embedding.tolist(), attributes={"type": entity.type})
     
         return VectorStoreDocument(id=id, text=None, vector=None)

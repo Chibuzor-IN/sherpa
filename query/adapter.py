@@ -75,7 +75,7 @@ class GraphRAGAdapter:
                 },
                 short_id_key="id",
             )
-            # rag_relationship.description_embedding = relationship.description_embedding
+            rag_relationship.description_embedding = relationship.description_embedding.tolist()
             rag_relationships.append(rag_relationship)
 
         return rag_relationships
@@ -121,7 +121,7 @@ class GraphRAGAdapter:
                 title_key="name",
                 short_id_key="id",
             )
-            community_report.full_content_embedding = community.description_embedding
+            community_report.full_content_embedding = community.description_embedding.tolist()
             rag_community_reports.append(community_report)
 
         return rag_communities, rag_community_reports

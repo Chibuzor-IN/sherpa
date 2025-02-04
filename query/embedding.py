@@ -7,7 +7,10 @@ import asyncio
 from typing import Any
 
 import tiktoken
+import graphrag.config.defaults as defs
+
 from tenacity import (
+    Retrying,
     AsyncRetrying,
     RetryError,
     retry_if_exception_type,
@@ -27,11 +30,13 @@ class TextEmbedding(OpenAIEmbedding):
 
     def __init__(
         self,
+        encoding_name: str = defs.ENCODING_MODEL,
         max_tokens: int = 8191,
         max_retries: int = 10,
         request_timeout: float = 180.0,
         retry_error_types: tuple[type[BaseException]] = OPENAI_RETRY_ERROR_TYPES,  # type: ignore
     ):
+        self.encoding_name = encoding_name
         self.max_retries = max_retries
         self.max_tokens = max_tokens
         self.request_timeout = request_timeout
@@ -41,12 +46,28 @@ class TextEmbedding(OpenAIEmbedding):
     def _embed_with_retry(
         self, text: str | tuple, **kwargs: Any
     ) -> tuple[list[float], int]:
-        loop = asyncio.get_event_loop()
-        result = loop.run_until_complete(
-            self._aembed_with_retry(text, **kwargs)
-        )
-        loop.close()
-        return result
+        try:
+            retryer = Retrying(
+                stop=stop_after_attempt(self.max_retries),
+                wait=wait_exponential_jitter(max=10),
+                reraise=True,
+                retry=retry_if_exception_type(self.retry_error_types),
+            )
+            for attempt in retryer:
+                with attempt:
+                    res = LLM.get_embedding_vectors(text)
+                    embedding = res[0] if res else []
+                    return (embedding, len(text))
+        except RetryError as e:
+            self._reporter.error(
+                message="Error at embed_with_retry()",
+                details={self.__class__.__name__: str(e)},
+            )
+            return ([], 0)
+        else:
+            # TODO: why not just throw in this case?
+            return ([], 0)
+
 
     async def _aembed_with_retry(
         self, text: str | tuple, **kwargs: Any
