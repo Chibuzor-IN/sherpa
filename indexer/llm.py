@@ -31,30 +31,39 @@ class LLM:
             return data
         
         return chat_response
-    
+
     @classmethod
-    def get_embedding_vector(cls, text: str) -> list:
+    def get_embedding_vectors(cls, text: List[str]) -> List[List[float]]:
         response = cls.client.embeddings.create(
             input=text,
-            model="text-embedding-3-small",
+            # TODO: Move to constant
+            model="text-embedding-3-large",
             encoding_format="float",
             dimensions=EMBEDDING_VECTOR_SIZE,
         )
         embeddings = response.data
-        embedding = embeddings[0].embedding
-
-        return embedding
+        return cast(List[List[float]], [item.embedding for item in embeddings])
 
     @classmethod
     def summarise_entity(
         cls, entity_name: str, entity_type: str, entity_body: str
     ) -> str:
         summarise_prompt = f"""
-        Look at the following {entity_type} called "{entity_name}" and give a semantic summary of what it does in not more than 50 words:\n\n
+        Look at the following {entity_type} called "{entity_name}" and give a detailed explanation of what the entity does:\n\n
         {entity_body}
         """
         return cls.prompt(summarise_prompt)
 
+    @classmethod
+    def summarise_entity_description(
+        cls, entity_description: str
+    ) -> str:
+        summarise_prompt = f"""
+        Look at the following description of an entity and give a summary of what it does in not more than 50 words:\n\n
+        {entity_description}
+        """
+        return cls.prompt(summarise_prompt)
+    
     @classmethod
     def summarise_reference_to_other_concept(
         cls, data: Dict[str, str]
