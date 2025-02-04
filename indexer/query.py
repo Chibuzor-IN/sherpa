@@ -1,3 +1,4 @@
+import asyncio
 import os
 import tiktoken
 
@@ -217,6 +218,7 @@ class GraphRAGAdapter:
                 title_key="name",
                 short_id_key="id",
             )
+            community_report.full_content_embedding = community.description_embedding
             rag_community_reports.append(community_report)
 
         return rag_communities, rag_community_reports
@@ -278,6 +280,13 @@ class QueryEngine:
             llm=self.llm, context_builder=self.context_builder, token_encoder=self.token_encoder
         )
 
+    async def aquery(self, query: str):
+        search_results = await self.search.asearch(query)
+        return search_results
+
     def query(self, query: str):
-        search_results = self.search.search(query)
+        loop = asyncio.get_event_loop()
+        search_results = loop.run_until_complete(self.aquery(query))
+        loop.close()
+
         return search_results
