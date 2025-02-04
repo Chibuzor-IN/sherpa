@@ -391,15 +391,15 @@ class Entity(models.Model):
     def batch_set_embedding_vectors(cls, entity_ids: List[int]) -> None:
         # TODO: Optimize this method
         batch_size = 1200
-        entities = Entity.objects.filter(id__in=entity_ids)
+        entities = Entity.objects.filter(id__in=entity_ids).exclude(Q(description='') | Q(description_summary='') | Q(description_summary=None))
         for i in range(0, len(entities), batch_size):
             batch = entities[i:i+batch_size]
-            embeddings = LLM.get_embedding_vectors([entitiy.description for entitiy in batch])
+            embeddings = LLM.get_embedding_vectors([entity.description for entity in batch])
             for entity, embedding in zip(batch, embeddings):
                 entity.description_embedding = embedding
                 entity.save()
             
-            embeddings = LLM.get_embedding_vectors([entitiy.description_summary for entitiy in batch])
+            embeddings = LLM.get_embedding_vectors([entity.description_summary for entity in batch])
             for entity, embedding in zip(batch, embeddings):
                 entity.description_summary_embedding = embedding
                 entity.save()
