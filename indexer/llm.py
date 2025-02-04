@@ -38,7 +38,7 @@ class LLM:
         response = cls.client.embeddings.create(
             input=text,
             # TODO: Move to constant
-            model="text-embedding-3-large",
+            model=settings.EMBEDDING_VECTOR_MODEL,
             encoding_format="float",
             dimensions=settings.EMBEDDING_VECTOR_SIZE,
         )
@@ -50,7 +50,7 @@ class LLM:
         response = cls.client.embeddings.create(
             input=text,
             # TODO: Move to constant
-            model="text-embedding-3-large",
+            model=settings.EMBEDDING_VECTOR_MODEL,
             encoding_format="float",
             dimensions=settings.EMBEDDING_VECTOR_SIZE,
         )

@@ -121,3 +121,4 @@ STATIC_URL = 'static/'
 
 DEFAULT_AUTO_FIELD = 'django.db.models.BigAutoField'
 EMBEDDING_VECTOR_SIZE = 3072
+EMBEDDING_VECTOR_MODEL = 'text-embedding-3-large'
