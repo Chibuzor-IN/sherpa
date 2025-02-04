@@ -1,5 +1,6 @@
 import asyncio
 import os
+from query.embedding import TextEmbedding
 import tiktoken
 
 
@@ -40,14 +41,7 @@ class QueryEngine:
         self.text_units = self.adapter.generate_text_units(project)
         self.description_embedding_store = VectorStore(project_id=project_id)
 
-        text_embedder = OpenAIEmbedding(
-            api_key=api_key,
-            api_base=None,
-            api_type=OpenaiApiType.OpenAI,
-            model=self.embedding_model,
-            deployment_name=self.embedding_model,
-            max_retries=20,
-        )
+        text_embedder = TextEmbedding(max_retries=20)
 
         drift_params = DRIFTSearchConfig(
             temperature=0,
