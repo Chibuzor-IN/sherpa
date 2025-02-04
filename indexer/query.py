@@ -235,7 +235,7 @@ class QueryEngine:
         )
 
         self.token_encoder = tiktoken.encoding_for_model(llm_model)
-        self.embedding_model = 'text-embedding-3-small'
+        self.embedding_model = 'text-embedding-3-large'
         self.project = Project.objects.get(id=project_id)
         project = Project.objects.get()
         self.communities, self.reports = self.adapter.generate_rag_communities_and_reports(project)
