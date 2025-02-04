@@ -172,7 +172,7 @@ class PythonParser:
                     "start_line": start_line,
                     "end_line": end_line,
                     "definition": class_body,
-                    "summary": LLM.summarise_entity(name, "class", class_body),
+                    "full_description": LLM.summarise_entity(name, "class", class_body),
                 }
             )
 
@@ -199,7 +199,7 @@ class PythonParser:
                     "start_line": start_line,
                     "end_line": end_line,
                     "definition": function_body,
-                    "summary": LLM.summarise_entity(name, "function", function_body),
+                    "full_description": LLM.summarise_entity(name, "function", function_body),
                 }
             )
 
