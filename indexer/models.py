@@ -1,4 +1,4 @@
-from typing import cast
+from typing import List, cast
 import igraph
 import leidenalg as la
 import os
@@ -22,6 +22,18 @@ class Project(models.Model):
         """
         self.parse_folder('')
         self.generate_references()
+
+        level = 0
+        rolled_up = self.rollup_graph(level)
+        while rolled_up:
+            level += 1
+            rolled_up = self.rollup_graph(level)
+
+        project_entity_ids = list(Entity.objects.filter(project=self).values_list('id', flat=True))
+        project_reference_ids = list(Reference.objects.filter(from_entity__project=self).values_list('id', flat=True))
+
+        Entity.batch_set_embedding_vectors(project_entity_ids)
+        Reference.batch_set_embedding_vectors(project_reference_ids)
 
     def parse_folder(self, folder_path):
         """
@@ -123,6 +135,9 @@ class Project(models.Model):
         node_count = level_graph.vcount()
         
         partitions = la.find_partition(level_graph, la.RBConfigurationVertexPartition, resolution_parameter=compute_resolution_param(node_count), weights="weight")
+        if not partitions or len(partitions) == node_count:
+            return False
+        
         created_communities = cast(list[Entity], [])
         for partition in partitions:
             entity_ids = [index_to_entity_id_map[index] for index in partition]
@@ -151,6 +166,7 @@ class Project(models.Model):
                 project=self,
                 name=community_name,
                 description=community_description,
+                description_summary=LLM.summarise_entity_description(community_description),
                 level=new_level,
                 type=Entity.Type.HIGHER_LEVEL_ENTITY
             )
@@ -225,7 +241,8 @@ class Entity(models.Model):
         functions = [Entity(
             project=project,
             name=function['name'],
-            description=function['summary'],
+            description=function['full_description'],
+            description_summary=LLM.summarise_entity_description(function['full_description']),
             file_path=relative_file_path,
             start_line=function['start_line'],
             end_line=function['end_line'],
@@ -236,7 +253,8 @@ class Entity(models.Model):
         classes = [Entity(
             project=project,
             name=cls['name'],
-            description=cls['summary'],
+            description=cls['full_description'],
+            description_summary=LLM.summarise_entity_description(cls['full_description']),
             file_path=relative_file_path,
             start_line=cls['start_line'],
             end_line=cls['end_line'],
@@ -368,8 +386,27 @@ class Entity(models.Model):
             self.generate_references_for_class()
         elif self.type == Entity.Type.FUNCTION:
             self.generate_references_for_function()
+    
+    @classmethod
+    def batch_set_embedding_vectors(cls, entity_ids: List[int]) -> None:
+        # TODO: Optimize this method
+        batch_size = 1200
+        entities = Entity.objects.filter(id__in=entity_ids)
+        for i in range(0, len(entities), batch_size):
+            batch = entities[i:i+batch_size]
+            embeddings = LLM.get_embedding_vectors([entitiy.description for entitiy in batch])
+            for entity, embedding in zip(batch, embeddings):
+                entity.description_embedding = embedding
+                entity.save()
+            
+            embeddings = LLM.get_embedding_vectors([entitiy.description_summary for entitiy in batch])
+            for entity, embedding in zip(batch, embeddings):
+                entity.description_summary_embedding = embedding
+                entity.save()
 
 class Reference(models.Model):
+    # TODO: Add constraint to ensure that from_entity and to_entity are not the same
+    # And that both entities are from the same project
     from_entity = models.ForeignKey(Entity, on_delete=models.CASCADE, related_name="references")
     to_entity = models.ForeignKey(Entity, on_delete=models.CASCADE, related_name="referenced_by")
     
@@ -405,3 +442,14 @@ class Reference(models.Model):
     def save(self, *args, **kwargs):
         self.weight = self.WEIGHT_MAP.get(self.type, 1)
         super().save(*args, **kwargs)
+
+    @classmethod
+    def batch_set_embedding_vectors(cls, reference_ids: List[int]) -> None:
+        batch_size = 1200
+        references = Reference.objects.filter(id__in=reference_ids)
+        for i in range(0, len(references), batch_size):
+            batch = references[i:i+batch_size]
+            embeddings = LLM.get_embedding_vectors([reference.description for reference in batch])
+            for reference, embedding in zip(batch, embeddings):
+                reference.description_embedding = embedding
+                reference.save()
