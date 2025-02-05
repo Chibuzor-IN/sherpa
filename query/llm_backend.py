@@ -185,7 +185,7 @@ class GenericLLM(BaseLLM):
     def _generate(
         self,
         messages: str | list[Any],
-        streaming: bool = False,
+        streaming: bool = True,
         callbacks: list[BaseLLMCallback] | None = None,
         **kwargs: Any,
     ) -> str:
@@ -203,24 +203,21 @@ class GenericLLM(BaseLLM):
             while True:
                 try:
                     chunk = response.__next__()  # type: ignore
-                    if not chunk or not chunk.choices:
+                    if not chunk:
                         continue
 
-                    delta = (
-                        chunk.choices[0].delta.content
-                        if chunk.choices[0].delta and chunk.choices[0].delta.content
-                        else ""
-                    )  # type: ignore
+                    delta = chunk.message.content # type: ignore
 
                     full_response += delta
                     if callbacks:
                         for callback in callbacks:
                             callback.on_llm_new_token(delta)
-                    if chunk.choices[0].finish_reason == "stop":  # type: ignore
+                    if chunk.done_reason == "stop":  # type: ignore
                         break
                 except StopIteration:
                     break
-            return full_response
+            cleaned_content = re.sub(r"<think>.*?</think>\n?", "", full_response, flags=re.DOTALL)
+            return cleaned_content.strip()
 
         content = response.message.content or ""
         cleaned_content = re.sub(r"<think>.*?</think>\n?", "", content, flags=re.DOTALL)
@@ -242,14 +239,10 @@ class GenericLLM(BaseLLM):
             kwargs['format'] = 'json'
         response = self.client.chat(model=self.model, stream=True, messages=messages, **kwargs)
         for chunk in response:
-            if not chunk or not chunk.choices:
+            if not chunk:
                 continue
 
-            delta = (
-                chunk.choices[0].delta.content
-                if chunk.choices[0].delta and chunk.choices[0].delta.content
-                else ""
-            )
+            delta = chunk.message.content  # type: ignore
 
             yield delta
 
@@ -260,7 +253,7 @@ class GenericLLM(BaseLLM):
     async def _agenerate(
         self,
         messages: str | list[Any],
-        streaming: bool = False,
+        streaming: bool = True,
         callbacks: list[BaseLLMCallback] | None = None,
         **kwargs: Any,
     ) -> str:
@@ -278,24 +271,21 @@ class GenericLLM(BaseLLM):
             while True:
                 try:
                     chunk = await response.__anext__()  # type: ignore
-                    if not chunk or not chunk.choices:
+                    if not chunk:
                         continue
 
-                    delta = (
-                        chunk.choices[0].delta.content
-                        if chunk.choices[0].delta and chunk.choices[0].delta.content
-                        else ""
-                    )  # type: ignore
+                    delta = chunk.message.content  # type: ignore
 
                     full_response += delta
                     if callbacks:
                         for callback in callbacks:
                             callback.on_llm_new_token(delta)
-                    if chunk.choices[0].finish_reason == "stop":  # type: ignore
+                    if chunk.done_reason == "stop":  # type: ignore
                         break
                 except StopIteration:
                     break
-            return full_response
+            cleaned_content = re.sub(r"<think>.*?</think>\n?", "", full_response, flags=re.DOTALL)
+            return cleaned_content.strip()
 
         content = response.message.content or ""
         cleaned_content = re.sub(r"<think>.*?</think>\n?", "", content, flags=re.DOTALL)
@@ -317,14 +307,10 @@ class GenericLLM(BaseLLM):
             kwargs['format'] = 'json'
         response = await self.aclient.chat(model=self.model, messages=messages, stream=True, **kwargs)
         async for chunk in response:
-            if not chunk or not chunk.choices:
+            if not chunk:
                 continue
 
-            delta = (
-                chunk.choices[0].delta.content
-                if chunk.choices[0].delta and chunk.choices[0].delta.content
-                else ""
-            )  # type: ignore
+            delta = chunk.message.content  # type: ignore
 
             yield delta
 
