@@ -37,6 +37,13 @@ class GenericLLM(BaseLLM):
         self.request_timeout = request_timeout
         self.retry_error_types = retry_error_types
     
+    def embed(self, text_list: list[str]) -> list[list[float]]:
+        response = self.client.embed(model=self.model, input=text_list)
+        return response.embeddings
+  
+    async def aembed(self, text_list: list[str]) -> list[list[float]]:
+        return self.embed(text_list)
+
     def generate(
         self,
         messages: str | list[Any],
@@ -50,6 +57,9 @@ class GenericLLM(BaseLLM):
                 "content": messages,
                 "role": "user",
             }]
+        if kwargs.get('max_tokens'):
+            kwargs['num_predict'] = kwargs.pop('max_tokens')
+
         try:
             retryer = Retrying(
                 stop=stop_after_attempt(self.max_retries),
@@ -86,6 +96,9 @@ class GenericLLM(BaseLLM):
                 "content": messages,
                 "role": "user",
             }]
+        if kwargs.get('max_tokens'):
+            kwargs['num_predict'] = kwargs.pop('max_tokens')
+            
 
         try:
             retryer = Retrying(
@@ -126,6 +139,9 @@ class GenericLLM(BaseLLM):
                 "content": messages,
                 "role": "user",
             }]
+        if kwargs.get('max_tokens'):
+            kwargs['num_predict'] = kwargs.pop('max_tokens')
+            
         try:
             retryer = AsyncRetrying(
                 stop=stop_after_attempt(self.max_retries),
@@ -160,6 +176,9 @@ class GenericLLM(BaseLLM):
                 "content": messages,
                 "role": "user",
             }]
+        if kwargs.get('max_tokens'):
+            kwargs['num_predict'] = kwargs.pop('max_tokens')
+            
         try:
             retryer = AsyncRetrying(
                 stop=stop_after_attempt(self.max_retries),

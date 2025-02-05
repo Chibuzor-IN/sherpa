@@ -9,10 +9,7 @@ from openai import OpenAI
 from query.llm_backend import GenericLLM
 
 class LLM:
-    client = OpenAI(
-        api_key=os.environ.get("OPENAI_API_KEY"),
-    )
-    generic_client = GenericLLM()
+    client = GenericLLM()
 
     @classmethod
     def prompt(cls, prompt_str: str, output_format: Literal['str', 'json']='str') -> str | Dict[str, Any]:
@@ -30,27 +27,11 @@ class LLM:
 
     @classmethod
     def get_embedding_vectors(cls, text: List[str]) -> List[List[float]]:
-        response = cls.client.embeddings.create(
-            input=text,
-            # TODO: Move to constant
-            model=settings.EMBEDDING_VECTOR_MODEL,
-            encoding_format="float",
-            dimensions=settings.EMBEDDING_VECTOR_SIZE,
-        )
-        embeddings = response.data
-        return cast(List[List[float]], [item.embedding for item in embeddings])
+        return cls.client.embed(text)
     
     @classmethod
     async def aget_embedding_vectors(cls, text: List[str]) -> List[List[float]]:
-        response = cls.client.embeddings.create(
-            input=text,
-            # TODO: Move to constant
-            model=settings.EMBEDDING_VECTOR_MODEL,
-            encoding_format="float",
-            dimensions=settings.EMBEDDING_VECTOR_SIZE,
-        )
-        embeddings = response.data
-        return cast(List[List[float]], [item.embedding for item in embeddings])
+        return cls.client.aembed(text)
 
     @classmethod
     def summarise_entity(
