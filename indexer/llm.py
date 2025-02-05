@@ -6,26 +6,21 @@ from typing import Any, Dict, List, Literal, cast
 from django.conf import settings
 
 from openai import OpenAI
-from openai.types.beta.thread_create_params import Message
+from query.llm_backend import GenericLLM
 
 class LLM:
     client = OpenAI(
         api_key=os.environ.get("OPENAI_API_KEY"),
     )
+    generic_client = GenericLLM()
 
     @classmethod
-    def prompt(cls, prompt_str: str, output_format: Literal['str', 'json']='str', model='o1-mini') -> str | Dict[str, Any]:
-        messages = [Message(content=prompt_str, role="user")]
-        model_kwargs = {
-            "model": model,
-            "messages": messages,
-            "seed": 1,
-        }
+    def prompt(cls, prompt_str: str, output_format: Literal['str', 'json']='str') -> str | Dict[str, Any]:
+        model_kwargs = {}
         if output_format == 'json':
-            model_kwargs['response_format'] = {"type": "json_object"}
+            model_kwargs['response_format'] = output_format
 
-        completion = cls.client.chat.completions.create(**model_kwargs)
-        chat_response = cast(str, completion.choices[0].message.content)
+        chat_response = cls.generic_client.generate(prompt_str, **model_kwargs)
 
         if output_format == 'json':
             data = json.loads(chat_response)
