@@ -17,7 +17,7 @@ class LLM:
         if output_format == 'json':
             model_kwargs['response_format'] = output_format
 
-        chat_response = cls.generic_client.generate(prompt_str, **model_kwargs)
+        chat_response = cls.client.generate(prompt_str, **model_kwargs)
 
         if output_format == 'json':
             data = json.loads(chat_response)
