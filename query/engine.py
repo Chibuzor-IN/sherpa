@@ -19,13 +19,7 @@ class QueryEngine:
     def __init__(self, project_id: int):
         self.adapter = GraphRAGAdapter()
 
-        self.llm = GenericLLM(
-            max_retries=20,
-        )
-
-        encoding_model = 'gpt-4-turbo-preview'
-        self.token_encoder = tiktoken.encoding_for_model(encoding_model)
-        self.embedding_model = 'text-embedding-3-large'
+        self.llm = GenericLLM(max_retries=20)
         self.project = Project.objects.get(id=project_id)
         project = Project.objects.get()
         self.communities, self.reports = self.adapter.generate_rag_communities_and_reports(project)
@@ -53,13 +47,10 @@ class QueryEngine:
             reports=self.reports,
             entity_text_embeddings=self.description_embedding_store,
             text_units=self.text_units,
-            token_encoder=self.token_encoder,
             config=drift_params,
         )
 
-        self.search = DRIFTSearch(
-            llm=self.llm, context_builder=self.context_builder, token_encoder=self.token_encoder
-        )
+        self.search = DRIFTSearch(llm=self.llm, context_builder=self.context_builder)
 
     async def aquery(self, query: str):
         search_results = await self.search.asearch(query)
