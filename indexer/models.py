@@ -1,7 +1,9 @@
-from typing import List, cast
+import time
 import igraph
 import leidenalg as la
 import os
+
+from typing import List, cast
 
 from django.conf import settings
 from django.db import models
@@ -21,14 +23,19 @@ class Project(models.Model):
         """
         Parse the project and generate entities.
         """
+        # time the parsing process
+        start_time = time.perf_counter()
         self.parse_folder('')
+        print('PARSED FOLDERS AND FILES IN:', time.perf_counter() - start_time)
         self.generate_references()
-
+        print('GENERATED REFERENCES IN:', time.perf_counter() - start_time)
+        
         level = 0
         rolled_up = self.rollup_graph(level)
         while rolled_up:
             level += 1
             rolled_up = self.rollup_graph(level)
+        print('ROLLED UP GRAPH IN:', time.perf_counter() - start_time)
 
         project_entity_ids = list(Entity.objects.filter(project=self).values_list('id', flat=True))
         project_reference_ids = list(Reference.objects.filter(from_entity__project=self).values_list('id', flat=True))
