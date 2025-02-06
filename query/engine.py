@@ -1,9 +1,14 @@
+import os
 import asyncio
+
 from query.embedding import TextEmbedding
 from query.llm_backend import GenericLLM
 import tiktoken
 
 
+from graphrag.query.llm.oai.chat_openai import ChatOpenAI
+from graphrag.query.llm.oai.embedding import OpenAIEmbedding
+from graphrag.query.llm.oai.typing import OpenaiApiType
 from graphrag.query.structured_search.drift_search.drift_context import (
     DRIFTSearchContextBuilder,
 )
@@ -19,7 +24,17 @@ class QueryEngine:
     def __init__(self, project_id: int):
         self.adapter = GraphRAGAdapter()
 
-        self.llm = GenericLLM(max_retries=20)
+        llm_model = 'gpt-4o'
+        api_key = os.environ.get("OPENAI_API_KEY")
+        self.llm = ChatOpenAI(
+            api_key=api_key,
+            model=llm_model,
+            api_type=OpenaiApiType.OpenAI,
+            max_retries=20,
+        )
+        encoding_model = llm_model
+        self.token_encoder = tiktoken.encoding_for_model(encoding_model)
+
         self.project = Project.objects.get(id=project_id)
         project = Project.objects.get()
         self.communities, self.reports = self.adapter.generate_rag_communities_and_reports(project)

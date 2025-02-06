@@ -120,6 +120,5 @@ STATIC_URL = 'static/'
 # https://docs.djangoproject.com/en/5.1/ref/settings/#default-auto-field
 
 DEFAULT_AUTO_FIELD = 'django.db.models.BigAutoField'
-# This is the default size for deepseek-r1:8b
-# TODO: Figure out how to configure this
-EMBEDDING_VECTOR_SIZE = 4096
+EMBEDDING_VECTOR_SIZE = 3072
+EMBEDDING_VECTOR_MODEL = 'text-embedding-3-large'
