@@ -155,6 +155,7 @@ class Project(models.Model):
         
         created_communities = cast(list[Entity], [])
         async for partition in asyncify_iter(partitions):
+            # TODO: Move to tasks
             entity_ids = [index_to_entity_id_map[index] for index in partition]
             partition_entities = Entity.objects.filter(id__in=entity_ids)
             partition_references = Reference.objects.filter(from_entity__in=entity_ids, to_entity__in=entity_ids).distinct()
@@ -188,8 +189,11 @@ class Project(models.Model):
             community.child_entities.set(partition_entities)
             created_communities.append(community)
         
-        async for community in asyncify_iter(created_communities):
-            await community.generate_references()
+        tasks = []
+        for community in created_communities:
+            tasks.append(asyncio.create_task(community.generate_references()))
+        
+        await tasks
 
         return True
     
@@ -250,39 +254,50 @@ class Entity(models.Model):
         """
         file_path = os.path.join(project.root_dir, relative_file_path)
         parser = PythonParser(file_path)
+
+        async def process_entity_type(parse_func):
+            entities = await parse_func()
+            tasks = []
+            async def parse_entity(entity):
+                entity['content_hash'] = hash(entity['definition'])
+                entity['description_summary'] = await LLM.summarise_entity_description(entity['full_description'])
+                return entity
+            
+            tasks = [asyncio.create_task(parse_entity(entity)) for entity in entities]
+            return await asyncio.gather(*tasks)
+        
         start_time = time.perf_counter()
         print(f"Parsing {file_path}")
         async with asyncio.TaskGroup() as tg:
-            func_task = tg.create_task(parser.get_functions())
-            class_task = tg.create_task(parser.get_classes())
+            func_task = tg.create_task(process_entity_type(parser.get_functions))
+            class_task = tg.create_task(process_entity_type(parser.get_classes))
         function_entities = await func_task
         class_entities = await class_task
         print('Extracted entities in:', time.perf_counter() - start_time)
 
-        # TODO: Move this to a set of tasks
         functions = [Entity(
             project=project,
             name=function['name'],
             description=function['full_description'],
-            description_summary=await LLM.summarise_entity_description(function['full_description']),
+            description_summary=function['description_summary'],
             file_path=relative_file_path,
             start_line=function['start_line'],
             end_line=function['end_line'],
-            content_hash=hash(function['definition']),
+            content_hash=function['content_hash'],
             type=Entity.Type.FUNCTION
-        ) async for function in asyncify_iter(function_entities)]
+        ) for function in function_entities]
 
         classes = [Entity(
             project=project,
-            name=cls['name'],
-            description=cls['full_description'],
-            description_summary=await LLM.summarise_entity_description(cls['full_description']),
+            name=class_data['name'],
+            description=class_data['full_description'],
+            description_summary=class_data['description_summary'],
             file_path=relative_file_path,
-            start_line=cls['start_line'],
-            end_line=cls['end_line'],
-            content_hash=hash(cls['definition']),
+            start_line=class_data['start_line'],
+            end_line=class_data['end_line'],
+            content_hash=class_data['content_hash'],
             type=Entity.Type.CLASS
-        ) async for cls in asyncify_iter(class_entities)]
+        ) for class_data in class_entities]
         print('Created entities in:', time.perf_counter() - start_time)
         
         data = []
@@ -300,59 +315,68 @@ class Entity(models.Model):
         file_path = os.path.join(self.project.root_dir, self.file_path)
         parser = PythonParser(file_path)
         class_methods = Entity.objects.filter(project=self.project, type=Entity.Type.FUNCTION, file_path=self.file_path, start_line__gt=self.start_line, end_line__lte=self.end_line)
-        # TODO: Convert these to tasks so they can be run concurrently
-        async for method in asyncify_iter(class_methods):
-            description = await LLM.summarise_reference_to_other_concept({
+        tasks = []
+
+        async def process_reference(from_entity, to_entity, reference_type, data):
+            description = await LLM.summarise_reference_to_other_concept(data)
+            return (from_entity, to_entity, reference_type, description)
+
+        for method in class_methods:
+            data = {
                 'source_name': method.name,
                 'source_type': method.type,
                 'reference_type': Reference.Type.CLASS_METHOD,
                 'source_summary': method.summary,
                 'reference_name': self.name,
                 'referenced_entity_definition': parser.get_lines(self.start_line, self.end_line)
-            })
-            Reference.objects.update_or_create(from_entity=method, to_entity=self, type=Reference.Type.CLASS_METHOD, defaults={"description": description})
+            }
+            tasks.append(asyncio.create_task(process_reference(method, self, Reference.Type.CLASS_METHOD, data)))
         
         nested_classes = Entity.objects.filter(project=self.project, type=Entity.Type.CLASS, file_path=self.file_path, start_line__gt=self.start_line, end_line__lte=self.end_line)
-        async for nested_class in asyncify_iter(nested_classes):
-            description = await LLM.summarise_reference_to_other_concept({
+        for nested_class in nested_classes:
+            data = {
                 'source_name': nested_class.name,
                 'source_type': nested_class.type,
                 'reference_type': Reference.Type.NESTED_CLASS,
                 'source_summary': nested_class.summary,
                 'reference_name': self.name,
                 'referenced_entity_definition': parser.get_lines(self.start_line, self.end_line)
-            })
-            Reference.objects.update_or_create(from_entity=nested_class, to_entity=self, type=Reference.Type.NESTED_CLASS, defaults={"description": description})
+            }
+            tasks.append(asyncio.create_task(process_reference(nested_class, self, Reference.Type.NESTED_CLASS, data)))
         
         # TODO: Consider extracting the base classes at entity generation time
         base_classes = parser.get_base_classes(self.start_line, self.end_line)
-        async for base_class in asyncify_iter(base_classes):
+        for base_class in base_classes:
             referenced_class = self.project.resolve_class_entity(base_class, self.file_path)
             if referenced_class:
-                description = await LLM.summarise_reference_to_other_concept({
+                data = {
                     'source_name': self.name,
                     'source_type': self.type,
                     'reference_type': Reference.Type.CLASS_INHERITANCE,
                     'source_summary': self.summary,
                     'reference_name': referenced_class.name,
                     'referenced_entity_summary': referenced_class.summary
-                })
-                Reference.objects.update_or_create(from_entity=self, to_entity=referenced_class, type=Reference.Type.CLASS_INHERITANCE, defaults={"description": description})
-
+                }
+                tasks.append(asyncio.create_task(process_reference(self, referenced_class, Reference.Type.CLASS_INHERITANCE, data)))
+        
         # TODO: Add metaclass references
 
         class_variables = parser.get_class_variables(self.start_line, self.end_line)
-        async for class_variable in asyncify_iter(class_variables):
+        for class_variable in class_variables:
             variable_entity, _ = Entity.objects.update_or_create(project=self.project, name=class_variable, file_path=self.file_path, start_line=self.start_line, end_line=self.end_line, type=Entity.Type.VARIABLE)
-            description = await LLM.summarise_reference_to_other_concept({
+            data = {
                 'source_name': variable_entity.name,
                 'source_type': variable_entity.type,
                 'reference_type': Reference.Type.CLASS_VARIABLE,
                 'source_summary': variable_entity.summary,
                 'reference_name': variable_entity.name,
                 'referenced_entity_definition': parser.get_lines(self.start_line, self.end_line)
-            })
-            Reference.objects.update_or_create(from_entity=variable_entity, to_entity=self, type=Reference.Type.CLASS_VARIABLE, defaults={"description": description})
+            }
+            tasks.append(asyncio.create_task(process_reference(variable_entity, self, Reference.Type.CLASS_VARIABLE, data)))
+
+        results  = await asyncio.gather(*tasks)
+        for from_entity, to_entity, reference_type, description in results:
+            Reference.objects.update_or_create(from_entity=from_entity, to_entity=to_entity, type=reference_type, defaults={"description": description})
     
     async def generate_references_for_function(self):
         """
@@ -363,10 +387,9 @@ class Entity(models.Model):
         file_path = os.path.join(self.project.root_dir, self.file_path)
         parser = PythonParser(file_path)
         function_params = parser.get_parameters_for_function(self.start_line, self.end_line)
-        async for param_name, param_type in asyncify_iter(function_params.items()):
-            referenced_class = self.project.resolve_class_entity(param_type, self.file_path)
-            if referenced_class:
-                description = await LLM.summarise_reference_to_other_concept({
+        tasks = []
+        async def process_reference(param_name, referenced_class):
+            description = await LLM.summarise_reference_to_other_concept({
                     'source_name': self.name,
                     'source_type': self.type,
                     'reference_type': Reference.Type.FUNCTION_PARAM,
@@ -374,18 +397,23 @@ class Entity(models.Model):
                     'reference_name': referenced_class.name,
                     'referenced_entity_summary': referenced_class.summary
                 })
-                Reference.objects.update_or_create(from_entity=self, to_entity=referenced_class, type=Reference.Type.FUNCTION_PARAM, metadata={"param_name": param_name}, defaults={"description": description})
+            return (param_name, referenced_class, description)
+        
+        for param_name, param_type in function_params.items():
+            referenced_class = self.project.resolve_class_entity(param_type, self.file_path)
+            if referenced_class:
+                tasks.append(asyncio.create_task(process_reference(param_name, referenced_class)))
+
+        results = await asyncio.gather(*tasks)
+        for param_name, referenced_class, description in results:
+            Reference.objects.update_or_create(from_entity=self, to_entity=referenced_class, type=Reference.Type.FUNCTION_PARAM, metadata={"param_name": param_name}, defaults={"description": description})
 
     async def generate_references_for_higher_level_entity(self):
         # TODO: Optimize this method
         assert self.type == Entity.Type.HIGHER_LEVEL_ENTITY
         other_entities = Entity.objects.filter(project=self.project, level=self.level).exclude(id=self.id)
 
-        async for other_entity in asyncify_iter(other_entities):
-            reference_list = Reference.objects.filter(from_entity__in=self.child_entities.all(), to_entity__in=other_entity.child_entities.all())
-            if not reference_list:
-                continue
-            
+        async def process_reference(other_entity, reference_list):
             serialized_reference_list = [
                 {
                     'from_entity': reference.from_entity.name,
@@ -398,7 +426,18 @@ class Entity(models.Model):
                 {'name': other_entity.name, 'description': other_entity.description}, 
                 serialized_reference_list
             )
-            Reference.objects.update_or_create(from_entity=self, to_entity=other_entity, type=Reference.Type.ENTITY_REFERENCE, defaults={"description": summarised_reference, "weight": sum([reference.weight for reference in reference_list])})
+            return (other_entity, summarised_reference, sum([reference.weight for reference in reference_list]))
+
+        tasks = []
+        for other_entity in other_entities:
+            reference_list = Reference.objects.filter(from_entity__in=self.child_entities.all(), to_entity__in=other_entity.child_entities.all())
+            if not reference_list:
+                continue
+            tasks.append(asyncio.create_task(process_reference(other_entity, reference_list)))
+        
+        results = await asyncio.gather(*tasks)
+        for other_entity, summarised_reference, weight in results:
+            Reference.objects.update_or_create(from_entity=self, to_entity=other_entity, type=Reference.Type.ENTITY_REFERENCE, defaults={"description": summarised_reference, "weight": weight})
     
     async def generate_references(self):
         """
