@@ -256,11 +256,13 @@ class PythonParser:
         for import_dict in import_dicts:
             module_path = None
             if "module.relative_path" in import_dict:
-                # TODO: Resolve relative imports
                 module_path = import_dict["module.relative_path"][0].text.decode("utf-8")
-            else:
+            elif "module.path" in import_dict:
                 module_path = import_dict["module.path"][0].text.decode("utf-8")
+            elif "alias.actual_name" in import_dict:
+                module_path = import_dict["alias.actual_name"][0].text.decode("utf-8")
 
+            assert module_path is not None
             if "module.imported_name" in import_dict:
                 imported_name = import_dict["module.imported_name"][0].text.decode("utf-8")
                 parsed_imports[imported_name] = (module_path, None)
