@@ -398,7 +398,7 @@ class Entity(models.Model):
     @classmethod
     def batch_set_embedding_vectors(cls, entity_ids: List[int]) -> None:
         # TODO: Optimize this method
-        batch_size = 1200
+        batch_size = 600
         entities = Entity.objects.filter(id__in=entity_ids).exclude(Q(description='') | Q(description_summary='') | Q(description_summary=None))
         for i in range(0, len(entities), batch_size):
             batch = entities[i:i+batch_size]
@@ -453,7 +453,7 @@ class Reference(models.Model):
 
     @classmethod
     def batch_set_embedding_vectors(cls, reference_ids: List[int]) -> None:
-        batch_size = 1200
+        batch_size = 600
         references = Reference.objects.filter(id__in=reference_ids)
         for i in range(0, len(references), batch_size):
             batch = references[i:i+batch_size]
