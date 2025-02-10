@@ -1,3 +1,4 @@
+import asyncio
 from typing import List, Optional, Tuple
 
 import tree_sitter_python as tspython
@@ -156,37 +157,38 @@ class PythonParser:
         # TODO: Collapse get_classes and get_functions into a single method
         captures = PythonParser.class_query.matches(self.tree.root_node)
         class_dicts = [capture[1] for capture in captures]
-        parsed_classes = []
-        async for class_ in asyncify_iter(class_dicts):
-            name = class_["class.name"][0].text.decode("utf-8")
-            start_line = class_["class.name"][0].start_point[0] + 1
-            end_line = class_["class.body"][0].end_point[0] + 1
+        
+        async def process_class_data(class_data):
+            name = class_data["class.name"][0].text.decode("utf-8")
+            start_line = class_data["class.name"][0].start_point[0] + 1
+            end_line = class_data["class.body"][0].end_point[0] + 1
             class_body = "\n".join(
                 [
                     line.decode("utf-8")
                     for line in self.file_lines[start_line - 1 : end_line + 1]
                 ]
             )
-            parsed_classes.append(
-                {
+            return {
                     "name": name,
                     "start_line": start_line,
                     "end_line": end_line,
                     "definition": class_body,
                     "full_description": await LLM.summarise_entity(name, "class", class_body),
                 }
-            )
-
+        
+        tasks = map(process_class_data, class_dicts)
+        parsed_classes = await asyncio.gather(*tasks)
+    
         return parsed_classes
 
     async def get_functions(self):
         captures = PythonParser.function_query.matches(self.tree.root_node)
         function_dicts = [capture[1] for capture in captures]
-        parsed_functions = []
-        async for function in asyncify_iter(function_dicts):
-            name = function["function.name"][0].text.decode("utf-8")
-            start_line = function["function.name"][0].start_point[0] + 1
-            end_line = function["function.body"][0].end_point[0] + 1
+
+        async def process_function_data(func_data):
+            name = func_data["function.name"][0].text.decode("utf-8")
+            start_line = func_data["function.name"][0].start_point[0] + 1
+            end_line = func_data["function.body"][0].end_point[0] + 1
             self.tree
             function_body = "\n".join(
                 [
@@ -194,15 +196,16 @@ class PythonParser:
                     for line in self.file_lines[start_line - 1 : end_line + 1]
                 ]
             )
-            parsed_functions.append(
-                {
+            return {
                     "name": name,
                     "start_line": start_line,
                     "end_line": end_line,
                     "definition": function_body,
                     "full_description": await LLM.summarise_entity(name, "function", function_body),
                 }
-            )
+        
+        tasks = map(process_function_data, function_dicts)
+        parsed_functions = await asyncio.gather(*tasks)
 
         return parsed_functions
 
