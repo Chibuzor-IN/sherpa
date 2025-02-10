@@ -29,3 +29,10 @@ def compute_resolution_param(n: int) -> float:
     sigmoid = 1.0 / (1.0 + math.exp(-x)) # Standard logistic from ~0 to ~1
     # Scale/offset so that it goes from ~0.50 to ~1
     return 0.50 + 0.50 * sigmoid
+
+async def asyncify_iter(iter):
+    """
+    Decorator to turn a synchronous iter into an asynchronous one.
+    """
+    for item in iter:
+        yield item

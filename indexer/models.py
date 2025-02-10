@@ -1,3 +1,4 @@
+import asyncio
 import time
 import igraph
 import leidenalg as la
@@ -11,7 +12,7 @@ from django.db.models import Q
 
 from indexer.llm import LLM
 from indexer.parser import PythonParser
-from indexer.utils import compute_resolution_param
+from indexer.utils import asyncify_iter, compute_resolution_param
 
 from pgvector.django import VectorField # type: ignore
 
@@ -19,31 +20,31 @@ class Project(models.Model):
     name = models.CharField(max_length=255)
     root_dir = models.CharField(max_length=4096)
     
-    def parse_project(self):
+    async def parse_project(self):
         """
         Parse the project and generate entities.
         """
         # time the parsing process
         start_time = time.perf_counter()
-        self.parse_folder('')
+        await self.parse_folder('')
         print('PARSED FOLDERS AND FILES IN:', time.perf_counter() - start_time)
-        self.generate_references()
+        await self.generate_references()
         print('GENERATED REFERENCES IN:', time.perf_counter() - start_time)
         
         level = 0
-        rolled_up = self.rollup_graph(level)
+        rolled_up = await self.rollup_graph(level)
         while rolled_up:
             level += 1
-            rolled_up = self.rollup_graph(level)
+            rolled_up = await self.rollup_graph(level)
         print('ROLLED UP GRAPH IN:', time.perf_counter() - start_time)
 
         project_entity_ids = list(Entity.objects.filter(project=self).values_list('id', flat=True))
         project_reference_ids = list(Reference.objects.filter(from_entity__project=self).values_list('id', flat=True))
 
-        Entity.batch_set_embedding_vectors(project_entity_ids)
-        Reference.batch_set_embedding_vectors(project_reference_ids)
+        await Entity.batch_set_embedding_vectors(project_entity_ids)
+        await Reference.batch_set_embedding_vectors(project_reference_ids)
 
-    def parse_folder(self, folder_path):
+    async def parse_folder(self, folder_path):
         """
         Parse a folder and generate entities.
         """
@@ -51,18 +52,18 @@ class Project(models.Model):
         ignore_list = ["__pycache__", ".git", "migrations", "env"]
         dir_items = [item for item in os.listdir(full_path) if item not in ignore_list]
 
-        for item in dir_items:
+        async for item in asyncify_iter(dir_items):
             item_path = os.path.join(full_path, item)
             if os.path.isdir(item_path):
-                self.parse_folder(item_path)
+                await self.parse_folder(item_path)
             elif item.endswith(".py"):
                 relative_path = os.path.relpath(item_path, self.root_dir)
-                Entity.generate_entities_at_file_path(self, relative_path)
+                await Entity.generate_entities_at_file_path(self, relative_path)
 
-    def generate_references(self):
+    async def generate_references(self):
       entities = Entity.objects.filter(project=self)
-      for entity in entities:
-          entity.generate_references()
+      async for entity in asyncify_iter(entities):
+          await entity.generate_references()
 
     def resolve_class_entity(self, class_name, relative_file_path):
         # TODO: We should check if the user imported the class under an alias
@@ -130,7 +131,7 @@ class Project(models.Model):
             'index_to_entity_id_map': index_to_entity_id_map
         }
 
-    def rollup_graph(self, level: int) -> bool:
+    async def rollup_graph(self, level: int) -> bool:
         # To rollup a graph, we need to detect communities in the graph
         # and then create a new entity for each community
         # by combining the entities in the community
@@ -147,7 +148,7 @@ class Project(models.Model):
             return False
         
         created_communities = cast(list[Entity], [])
-        for partition in partitions:
+        async for partition in asyncify_iter(partitions):
             entity_ids = [index_to_entity_id_map[index] for index in partition]
             partition_entities = Entity.objects.filter(id__in=entity_ids)
             partition_references = Reference.objects.filter(from_entity__in=entity_ids, to_entity__in=entity_ids).distinct()
@@ -169,20 +170,20 @@ class Project(models.Model):
                     description += "\nReferences:" + "\n".join(reference_summaries_map[entity.id])
                 description += "\n\n"
 
-            community_name, community_description = LLM.summarise_community(description, is_higher_level=level > 0)
+            community_name, community_description = await LLM.summarise_community(description, is_higher_level=level > 0)
             community, _ = Entity.objects.get_or_create(
                 project=self,
                 name=community_name,
                 description=community_description,
-                description_summary=LLM.summarise_entity_description(community_description),
+                description_summary=await LLM.summarise_entity_description(community_description),
                 level=new_level,
                 type=Entity.Type.HIGHER_LEVEL_ENTITY
             )
             community.child_entities.set(partition_entities)
             created_communities.append(community)
         
-        for community in created_communities:
-            community.generate_references()
+        async for community in asyncify_iter(created_communities):
+            await community.generate_references()
 
         return True
     
@@ -237,38 +238,45 @@ class Entity(models.Model):
         return os.path.join(self.project.root_dir, self.file_path)
     
     @staticmethod
-    def generate_entities_at_file_path(project, relative_file_path):
+    async def generate_entities_at_file_path(project, relative_file_path):
         """
         Generate entities for a given file path.
         """
         file_path = os.path.join(project.root_dir, relative_file_path)
         parser = PythonParser(file_path)
-        function_entities = parser.get_functions()
-        class_entities = parser.get_classes()
+        start_time = time.perf_counter()
+        print(f"Parsing {file_path}")
+        async with asyncio.TaskGroup() as tg:
+            func_task = tg.create_task(parser.get_functions())
+            class_task = tg.create_task(parser.get_classes())
+        function_entities = await func_task
+        class_entities = await class_task
+        print('Extracted entities in:', time.perf_counter() - start_time)
 
         functions = [Entity(
             project=project,
             name=function['name'],
             description=function['full_description'],
-            description_summary=LLM.summarise_entity_description(function['full_description']),
+            description_summary=await LLM.summarise_entity_description(function['full_description']),
             file_path=relative_file_path,
             start_line=function['start_line'],
             end_line=function['end_line'],
             content_hash=hash(function['definition']),
             type=Entity.Type.FUNCTION
-        ) for function in function_entities]
+        ) async for function in asyncify_iter(function_entities)]
 
         classes = [Entity(
             project=project,
             name=cls['name'],
             description=cls['full_description'],
-            description_summary=LLM.summarise_entity_description(cls['full_description']),
+            description_summary=await LLM.summarise_entity_description(cls['full_description']),
             file_path=relative_file_path,
             start_line=cls['start_line'],
             end_line=cls['end_line'],
             content_hash=hash(cls['definition']),
             type=Entity.Type.CLASS
-        ) for cls in class_entities]
+        ) async for cls in asyncify_iter(class_entities)]
+        print('Created entities in:', time.perf_counter() - start_time)
         
         data = []
         data.extend(functions)
@@ -276,7 +284,7 @@ class Entity(models.Model):
 
         Entity.objects.bulk_create(data)
 
-    def generate_references_for_class(self):
+    async def generate_references_for_class(self):
         """
         Generate references for classes.
         This method assumes the whole codebase has been indexed already.
@@ -285,8 +293,9 @@ class Entity(models.Model):
         file_path = os.path.join(self.project.root_dir, self.file_path)
         parser = PythonParser(file_path)
         class_methods = Entity.objects.filter(project=self.project, type=Entity.Type.FUNCTION, file_path=self.file_path, start_line__gt=self.start_line, end_line__lte=self.end_line)
-        for method in class_methods:
-            description = LLM.summarise_reference_to_other_concept({
+        # TODO: Convert these to tasks so they can be run concurrently
+        async for method in asyncify_iter(class_methods):
+            description = await LLM.summarise_reference_to_other_concept({
                 'source_name': method.name,
                 'source_type': method.type,
                 'reference_type': Reference.Type.CLASS_METHOD,
@@ -297,8 +306,8 @@ class Entity(models.Model):
             Reference.objects.update_or_create(from_entity=method, to_entity=self, type=Reference.Type.CLASS_METHOD, defaults={"description": description})
         
         nested_classes = Entity.objects.filter(project=self.project, type=Entity.Type.CLASS, file_path=self.file_path, start_line__gt=self.start_line, end_line__lte=self.end_line)
-        for nested_class in nested_classes:
-            description = LLM.summarise_reference_to_other_concept({
+        async for nested_class in asyncify_iter(nested_classes):
+            description = await LLM.summarise_reference_to_other_concept({
                 'source_name': nested_class.name,
                 'source_type': nested_class.type,
                 'reference_type': Reference.Type.NESTED_CLASS,
@@ -310,10 +319,10 @@ class Entity(models.Model):
         
         # TODO: Consider extracting the base classes at entity generation time
         base_classes = parser.get_base_classes(self.start_line, self.end_line)
-        for base_class in base_classes:
+        async for base_class in asyncify_iter(base_classes):
             referenced_class = self.project.resolve_class_entity(base_class, self.file_path)
             if referenced_class:
-                description = LLM.summarise_reference_to_other_concept({
+                description = await LLM.summarise_reference_to_other_concept({
                     'source_name': self.name,
                     'source_type': self.type,
                     'reference_type': Reference.Type.CLASS_INHERITANCE,
@@ -326,9 +335,9 @@ class Entity(models.Model):
         # TODO: Add metaclass references
 
         class_variables = parser.get_class_variables(self.start_line, self.end_line)
-        for class_variable in class_variables:
+        async for class_variable in asyncify_iter(class_variables):
             variable_entity, _ = Entity.objects.update_or_create(project=self.project, name=class_variable, file_path=self.file_path, start_line=self.start_line, end_line=self.end_line, type=Entity.Type.VARIABLE)
-            description = LLM.summarise_reference_to_other_concept({
+            description = await LLM.summarise_reference_to_other_concept({
                 'source_name': variable_entity.name,
                 'source_type': variable_entity.type,
                 'reference_type': Reference.Type.CLASS_VARIABLE,
@@ -338,7 +347,7 @@ class Entity(models.Model):
             })
             Reference.objects.update_or_create(from_entity=variable_entity, to_entity=self, type=Reference.Type.CLASS_VARIABLE, defaults={"description": description})
     
-    def generate_references_for_function(self):
+    async def generate_references_for_function(self):
         """
         Generate references for functions.
         This method assumes the whole codebase has been indexed already.
@@ -347,10 +356,10 @@ class Entity(models.Model):
         file_path = os.path.join(self.project.root_dir, self.file_path)
         parser = PythonParser(file_path)
         function_params = parser.get_parameters_for_function(self.start_line, self.end_line)
-        for param_name, param_type in function_params.items():
+        async for param_name, param_type in asyncify_iter(function_params.items()):
             referenced_class = self.project.resolve_class_entity(param_type, self.file_path)
             if referenced_class:
-                description = LLM.summarise_reference_to_other_concept({
+                description = await LLM.summarise_reference_to_other_concept({
                     'source_name': self.name,
                     'source_type': self.type,
                     'reference_type': Reference.Type.FUNCTION_PARAM,
@@ -360,12 +369,12 @@ class Entity(models.Model):
                 })
                 Reference.objects.update_or_create(from_entity=self, to_entity=referenced_class, type=Reference.Type.FUNCTION_PARAM, metadata={"param_name": param_name}, defaults={"description": description})
 
-    def generate_references_for_higher_level_entity(self):
+    async def generate_references_for_higher_level_entity(self):
         # TODO: Optimize this method
         assert self.type == Entity.Type.HIGHER_LEVEL_ENTITY
         other_entities = Entity.objects.filter(project=self.project, level=self.level).exclude(id=self.id)
 
-        for other_entity in other_entities:
+        async for other_entity in asyncify_iter(other_entities):
             reference_list = Reference.objects.filter(from_entity__in=self.child_entities.all(), to_entity__in=other_entity.child_entities.all())
             if not reference_list:
                 continue
@@ -377,37 +386,37 @@ class Entity(models.Model):
                     'description': reference.description
                 } for reference in reference_list
             ]
-            summarised_reference = LLM.summarise_reference_list_between_concepts(
+            summarised_reference = await LLM.summarise_reference_list_between_concepts(
                 {'name': self.name, 'description': self.description},
                 {'name': other_entity.name, 'description': other_entity.description}, 
                 serialized_reference_list
             )
             Reference.objects.update_or_create(from_entity=self, to_entity=other_entity, type=Reference.Type.ENTITY_REFERENCE, defaults={"description": summarised_reference, "weight": sum([reference.weight for reference in reference_list])})
     
-    def generate_references(self):
+    async def generate_references(self):
         """
         Generate references for this entity.
         """
         if self.type == Entity.Type.HIGHER_LEVEL_ENTITY:
-            self.generate_references_for_higher_level_entity()
+            await self.generate_references_for_higher_level_entity()
         elif self.type == Entity.Type.CLASS:
-            self.generate_references_for_class()
+            await self.generate_references_for_class()
         elif self.type == Entity.Type.FUNCTION:
-            self.generate_references_for_function()
+            await self.generate_references_for_function()
     
     @classmethod
-    def batch_set_embedding_vectors(cls, entity_ids: List[int]) -> None:
+    async def batch_set_embedding_vectors(cls, entity_ids: List[int]) -> None:
         # TODO: Optimize this method
         batch_size = 600
         entities = Entity.objects.filter(id__in=entity_ids).exclude(Q(description='') | Q(description_summary='') | Q(description_summary=None))
-        for i in range(0, len(entities), batch_size):
+        async for i in asyncify_iter(range(0, len(entities), batch_size)):
             batch = entities[i:i+batch_size]
-            embeddings = LLM.get_embedding_vectors([entity.description for entity in batch])
+            embeddings = await LLM.aget_embedding_vectors([entity.description for entity in batch])
             for entity, embedding in zip(batch, embeddings):
                 entity.description_embedding = embedding
                 entity.save()
             
-            embeddings = LLM.get_embedding_vectors([entity.description_summary for entity in batch])
+            embeddings = await LLM.aget_embedding_vectors([entity.description_summary for entity in batch])
             for entity, embedding in zip(batch, embeddings):
                 entity.description_summary_embedding = embedding
                 entity.save()
@@ -452,12 +461,12 @@ class Reference(models.Model):
         super().save(*args, **kwargs)
 
     @classmethod
-    def batch_set_embedding_vectors(cls, reference_ids: List[int]) -> None:
+    async def batch_set_embedding_vectors(cls, reference_ids: List[int]) -> None:
         batch_size = 600
         references = Reference.objects.filter(id__in=reference_ids)
         for i in range(0, len(references), batch_size):
             batch = references[i:i+batch_size]
-            embeddings = LLM.get_embedding_vectors([reference.description for reference in batch])
+            embeddings = await LLM.aget_embedding_vectors([reference.description for reference in batch])
             for reference, embedding in zip(batch, embeddings):
                 reference.description_embedding = embedding
                 reference.save()
