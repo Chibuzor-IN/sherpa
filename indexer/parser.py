@@ -173,7 +173,7 @@ class PythonParser:
                     "start_line": start_line,
                     "end_line": end_line,
                     "definition": class_body,
-                    "full_description": LLM.summarise_entity(name, "class", class_body),
+                    "full_description": await LLM.summarise_entity(name, "class", class_body),
                 }
             )
 
