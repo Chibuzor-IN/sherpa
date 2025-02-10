@@ -49,21 +49,27 @@ class Project(models.Model):
         Parse a folder and generate entities.
         """
         full_path = os.path.join(self.root_dir, folder_path)
-        ignore_list = ["__pycache__", ".git", "migrations", "env"]
+        ignore_list = ["__pycache__", ".git", "migrations", "env", "sample_projects"]
         dir_items = [item for item in os.listdir(full_path) if item not in ignore_list]
 
-        async for item in asyncify_iter(dir_items):
+        tasks = []
+        for item in dir_items:
             item_path = os.path.join(full_path, item)
             if os.path.isdir(item_path):
-                await self.parse_folder(item_path)
+                tasks.append(asyncio.create_task(self.parse_folder(item_path)))
             elif item.endswith(".py"):
                 relative_path = os.path.relpath(item_path, self.root_dir)
-                await Entity.generate_entities_at_file_path(self, relative_path)
+                tasks.append(asyncio.create_task(Entity.generate_entities_at_file_path(self, relative_path)))
+        
+        await asyncio.gather(*tasks)
 
     async def generate_references(self):
       entities = Entity.objects.filter(project=self)
-      async for entity in asyncify_iter(entities):
-          await entity.generate_references()
+      tasks = []
+      for entity in entities:
+          tasks.append(asyncio.create_task(entity.generate_references()))
+      
+      await asyncio.gather(*tasks)
 
     def resolve_class_entity(self, class_name, relative_file_path):
         # TODO: We should check if the user imported the class under an alias
@@ -253,6 +259,7 @@ class Entity(models.Model):
         class_entities = await class_task
         print('Extracted entities in:', time.perf_counter() - start_time)
 
+        # TODO: Move this to a set of tasks
         functions = [Entity(
             project=project,
             name=function['name'],
