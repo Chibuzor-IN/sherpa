@@ -5,6 +5,7 @@ import tree_sitter_python as tspython
 from tree_sitter import Language, Parser
 
 from indexer.llm import LLM
+from indexer.utils import asyncify_iter
 
 PY_LANGUAGE = Language(tspython.language())
 parser = Parser(PY_LANGUAGE)
@@ -151,12 +152,12 @@ class PythonParser:
 
         return lines
         
-    def get_classes(self):
+    async def get_classes(self):
         # TODO: Collapse get_classes and get_functions into a single method
         captures = PythonParser.class_query.matches(self.tree.root_node)
         class_dicts = [capture[1] for capture in captures]
         parsed_classes = []
-        for class_ in class_dicts:
+        async for class_ in asyncify_iter(class_dicts):
             name = class_["class.name"][0].text.decode("utf-8")
             start_line = class_["class.name"][0].start_point[0] + 1
             end_line = class_["class.body"][0].end_point[0] + 1
@@ -178,11 +179,11 @@ class PythonParser:
 
         return parsed_classes
 
-    def get_functions(self):
+    async def get_functions(self):
         captures = PythonParser.function_query.matches(self.tree.root_node)
         function_dicts = [capture[1] for capture in captures]
         parsed_functions = []
-        for function in function_dicts:
+        async for function in asyncify_iter(function_dicts):
             name = function["function.name"][0].text.decode("utf-8")
             start_line = function["function.name"][0].start_point[0] + 1
             end_line = function["function.body"][0].end_point[0] + 1
@@ -199,7 +200,7 @@ class PythonParser:
                     "start_line": start_line,
                     "end_line": end_line,
                     "definition": function_body,
-                    "full_description": LLM.summarise_entity(name, "function", function_body),
+                    "full_description": await LLM.summarise_entity(name, "function", function_body),
                 }
             )
 
