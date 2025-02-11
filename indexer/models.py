@@ -193,7 +193,7 @@ class Project(models.Model):
         for community in created_communities:
             tasks.append(asyncio.create_task(community.generate_references()))
         
-        await tasks
+        await asyncio.gather(*tasks)
 
         return True
     
