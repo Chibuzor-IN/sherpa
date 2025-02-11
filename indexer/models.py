@@ -153,9 +153,7 @@ class Project(models.Model):
         if not partitions or len(partitions) == node_count:
             return False
         
-        created_communities = cast(list[Entity], [])
-        async for partition in asyncify_iter(partitions):
-            # TODO: Move to tasks
+        async def parse_partition(partition) -> Entity:
             entity_ids = [index_to_entity_id_map[index] for index in partition]
             partition_entities = Entity.objects.filter(id__in=entity_ids)
             partition_references = Reference.objects.filter(from_entity__in=entity_ids, to_entity__in=entity_ids).distinct()
@@ -187,8 +185,14 @@ class Project(models.Model):
                 type=Entity.Type.HIGHER_LEVEL_ENTITY
             )
             community.child_entities.set(partition_entities)
-            created_communities.append(community)
+            return community
+            
+        partition_tasks = []
+        for partition in partitions:
+            partition_tasks.append(asyncio.create_task(parse_partition(partition)))
         
+        created_communities = cast(list[Entity], await asyncio.gather(*partition_tasks))
+
         tasks = []
         for community in created_communities:
             tasks.append(asyncio.create_task(community.generate_references()))
