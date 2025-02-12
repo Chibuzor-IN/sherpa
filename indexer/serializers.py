@@ -23,5 +23,10 @@ class ProjectSerializer(serializers.ModelSerializer):
     entities = EntitySerializer(many=True, read_only=True)
     class Meta:
         model = Project
-        fields = ['id', 'name', 'root_dir', 'entities']
+        fields = ['id', 'name', 'entities']
 
+
+class MinimalProjectSerializer(serializers.ModelSerializer):
+    class Meta:
+        model = Project
+        fields = ['id', 'name']
