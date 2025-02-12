@@ -5,7 +5,7 @@ from indexer.models import Project, Entity, Reference
 class ReferenceSerializer(serializers.ModelSerializer):
     class Meta:
         model = Reference
-        fields = ['to_entity', 'type', 'description']
+        fields = ['id', 'from_entity', 'to_entity', 'type', 'description']
 
 class EntitySerializer(serializers.ModelSerializer):
     
