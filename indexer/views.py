@@ -1,5 +1,6 @@
 from typing import cast
 
+from adrf import viewsets as aviewsets
 from rest_framework import decorators, viewsets
 from rest_framework.response import Response
 
@@ -8,7 +9,7 @@ from indexer.serializers import MinimalProjectSerializer, ProjectSerializer
 
 from query.engine import QueryEngine
 
-class ProjectViewset(viewsets.ModelViewSet):
+class ProjectViewset(aviewsets.ModelViewSet):
     queryset = Project.objects.all()
     serializer_class = ProjectSerializer
 
@@ -18,10 +19,10 @@ class ProjectViewset(viewsets.ModelViewSet):
         
         return ProjectSerializer
 
-    def create(self, request, *args, **kwargs):
+    async def create(self, request, *args, **kwargs):
         pass
     
-    def destroy(self, request, *args, **kwargs):
+    async def destroy(self, request, *args, **kwargs):
         pass
     
     @decorators.action(detail=True, methods=['post'])

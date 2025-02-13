@@ -1,13 +1,14 @@
+from adrf import serializers as aserializers
 from rest_framework import serializers
 
 from indexer.models import Project, Entity, Reference
 
-class ReferenceSerializer(serializers.ModelSerializer):
+class ReferenceSerializer(aserializers.ModelSerializer):
     class Meta:
         model = Reference
         fields = ['id', 'from_entity', 'to_entity', 'type', 'description']
 
-class EntitySerializer(serializers.ModelSerializer):
+class EntitySerializer(aserializers.ModelSerializer):
     
     references = serializers.SerializerMethodField()
 
@@ -19,14 +20,14 @@ class EntitySerializer(serializers.ModelSerializer):
         references = Reference.objects.filter(from_entity=instance)
         return ReferenceSerializer(references, many=True).data
 
-class ProjectSerializer(serializers.ModelSerializer):
+class ProjectSerializer(aserializers.ModelSerializer):
     entities = EntitySerializer(many=True, read_only=True)
     class Meta:
         model = Project
         fields = ['id', 'name', 'entities']
 
 
-class MinimalProjectSerializer(serializers.ModelSerializer):
+class MinimalProjectSerializer(aserializers.ModelSerializer):
     class Meta:
         model = Project
         fields = ['id', 'name']
