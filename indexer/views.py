@@ -1,7 +1,12 @@
-from rest_framework import viewsets
+from typing import cast
+
+from rest_framework import decorators, viewsets
+from rest_framework.response import Response
 
 from indexer.models import Project
 from indexer.serializers import MinimalProjectSerializer, ProjectSerializer
+
+from query.engine import QueryEngine
 
 class ProjectViewset(viewsets.ModelViewSet):
     queryset = Project.objects.all()
@@ -19,3 +24,12 @@ class ProjectViewset(viewsets.ModelViewSet):
     def destroy(self, request, *args, **kwargs):
         pass
     
+    @decorators.action(detail=True, methods=['post'])
+    async def query(self, request, *args, **kwargs):
+        project = cast(Project, self.get_object())
+        query = request.data.get('query')
+
+        qe = QueryEngine(project.id)
+        answer = await qe.aquery(query)
+
+        return Response({'answer': answer})
