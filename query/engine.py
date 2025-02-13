@@ -34,11 +34,10 @@ class QueryEngine:
         self.token_encoder = tiktoken.encoding_for_model(encoding_model)
 
         self.project = Project.objects.get(id=project_id)
-        project = Project.objects.get()
-        self.communities, self.reports = self.adapter.generate_rag_communities_and_reports(project)
-        self.entities = self.adapter.generate_rag_entities(project)
-        self.relationships = self.adapter.generate_rag_relationships(project)
-        self.text_units = self.adapter.generate_text_units(project)
+        self.communities, self.reports = self.adapter.generate_rag_communities_and_reports(self.project)
+        self.entities = self.adapter.generate_rag_entities(self.project)
+        self.relationships = self.adapter.generate_rag_relationships(self.project)
+        self.text_units = self.adapter.generate_text_units(self.project)
         self.description_embedding_store = VectorStore(project_id=project_id)
 
         text_embedder = TextEmbedding(max_retries=20)
@@ -65,9 +64,9 @@ class QueryEngine:
 
         self.search = DRIFTSearch(llm=self.llm, context_builder=self.context_builder)
 
-    async def aquery(self, query: str):
-        search_results = await self.search.asearch(query)
-        return search_results
+    async def aquery(self, query: str) -> str:
+        data = await self.search.asearch(query)
+        return data.response
 
     def query(self, query: str):
         loop = asyncio.get_event_loop()
