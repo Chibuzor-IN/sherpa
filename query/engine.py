@@ -62,10 +62,10 @@ class QueryEngine:
             config=drift_params,
         )
 
-        self.search = DRIFTSearch(llm=self.llm, context_builder=self.context_builder)
+        self.drift_search = DRIFTSearch(llm=self.llm, context_builder=self.context_builder)
 
     async def aquery(self, query: str) -> str:
-        data = await self.search.asearch(query)
+        data = await self.drift_search.asearch(query)
         return data.response
 
     def query(self, query: str):
