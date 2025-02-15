@@ -1,6 +1,7 @@
 import asyncio
 import time
 import igraph
+from indexer.constants import ReferenceTypeChoices
 import leidenalg as la
 import os
 
@@ -8,7 +9,7 @@ from typing import List, cast
 
 from django.conf import settings
 from django.db import models
-from django.db.models import Q
+from django.db.models import Q, OuterRef
 
 from indexer.llm import LLM
 from indexer.parser import PythonParser
@@ -110,6 +111,60 @@ class Project(models.Model):
         candidate = Entity.objects.filter(project=self, type=Entity.Type.CLASS, name=actual_class_name, file_path=import_path).first()
         return candidate    
 
+    def resolve_entity(self, entity_name, relative_file_path, parent_entity_name=None) -> 'Entity':
+        # TODO: We should check if the user imported the class under an alias
+        # i.e from library_system import Person as P
+        # In this case, we should return the entity for Person, not for P
+        parent_entity = None
+        if parent_entity_name:
+            parent_entity = self.resolve_class_entity(parent_entity_name, relative_file_path)
+            if not parent_entity:
+                return None
+
+        same_file_entity = Entity.objects.filter(project=self, name=entity_name, file_path=relative_file_path)
+        if same_file_entity:
+            return same_file_entity.get()
+
+        # If the entity is not in the same file, search the whole project
+        # We have to take into account that there might be multiple entities with the same name
+        # So we have to get all the candidates and then filter by which one has an import path
+        # from the class definition to the file_path
+        # For now we'd just assume that the class is imported directly from the containing file
+        # TODO: Add support for resolving the full import graph
+        full_path = os.path.join(self.root_dir, relative_file_path)
+        parser = PythonParser(full_path)
+        resolved_import = parser.resolve_import_origin(entity_name)
+        if not resolved_import:
+            return None
+        
+        module_path, actual_class_name = resolved_import
+        split_file_path = full_path.split("/")
+        split_module_path = module_path.split(".")
+        is_relative_import = module_path.startswith(".")
+        if is_relative_import:
+            split_module_path.pop(0)
+            while split_module_path[0] == '':
+                split_module_path.pop(0)
+                split_file_path.pop()
+            
+            import_path = '/'.join(split_file_path + split_module_path)
+        else:
+            import_path = module_path.replace(".", "/")
+            import_path = os.path.join(self.root_dir, import_path)
+
+        if parent_entity:
+            candidate = Entity.objects.filter(
+                project=self, 
+                name=actual_class_name, 
+                file_path=import_path, 
+                start_line__gt=parent_entity.start_line,
+                end_line__lte=parent_entity.end_line
+            ).first()
+        else:
+            candidate = Entity.objects.filter(project=self, name=actual_class_name, file_path=import_path).first()
+        return candidate    
+
+    
     def level_to_graph(self, level: int):
         level_graph = igraph.Graph(directed=True)
         entities = Entity.objects.filter(project=self, level=level)
@@ -310,108 +365,6 @@ class Entity(models.Model):
 
         Entity.objects.bulk_create(data)
 
-    async def generate_references_for_class(self):
-        """
-        Generate references for classes.
-        This method assumes the whole codebase has been indexed already.
-        """
-        assert self.type == Entity.Type.CLASS
-        file_path = os.path.join(self.project.root_dir, self.file_path)
-        parser = PythonParser(file_path)
-        class_methods = Entity.objects.filter(project=self.project, type=Entity.Type.FUNCTION, file_path=self.file_path, start_line__gt=self.start_line, end_line__lte=self.end_line)
-        tasks = []
-
-        async def process_reference(from_entity, to_entity, reference_type, data):
-            description = await LLM.summarise_reference_to_other_concept(data)
-            return (from_entity, to_entity, reference_type, description)
-
-        for method in class_methods:
-            data = {
-                'source_name': method.name,
-                'source_type': method.type,
-                'reference_type': Reference.Type.CLASS_METHOD,
-                'source_summary': method.summary,
-                'reference_name': self.name,
-                'referenced_entity_definition': parser.get_lines(self.start_line, self.end_line)
-            }
-            tasks.append(asyncio.create_task(process_reference(method, self, Reference.Type.CLASS_METHOD, data)))
-        
-        nested_classes = Entity.objects.filter(project=self.project, type=Entity.Type.CLASS, file_path=self.file_path, start_line__gt=self.start_line, end_line__lte=self.end_line)
-        for nested_class in nested_classes:
-            data = {
-                'source_name': nested_class.name,
-                'source_type': nested_class.type,
-                'reference_type': Reference.Type.NESTED_CLASS,
-                'source_summary': nested_class.summary,
-                'reference_name': self.name,
-                'referenced_entity_definition': parser.get_lines(self.start_line, self.end_line)
-            }
-            tasks.append(asyncio.create_task(process_reference(nested_class, self, Reference.Type.NESTED_CLASS, data)))
-        
-        # TODO: Consider extracting the base classes at entity generation time
-        base_classes = parser.get_base_classes(self.start_line, self.end_line)
-        for base_class in base_classes:
-            referenced_class = self.project.resolve_class_entity(base_class, self.file_path)
-            if referenced_class:
-                data = {
-                    'source_name': self.name,
-                    'source_type': self.type,
-                    'reference_type': Reference.Type.CLASS_INHERITANCE,
-                    'source_summary': self.summary,
-                    'reference_name': referenced_class.name,
-                    'referenced_entity_summary': referenced_class.summary
-                }
-                tasks.append(asyncio.create_task(process_reference(self, referenced_class, Reference.Type.CLASS_INHERITANCE, data)))
-        
-        # TODO: Add metaclass references
-
-        class_variables = parser.get_class_variables(self.start_line, self.end_line)
-        for class_variable in class_variables:
-            variable_entity, _ = Entity.objects.update_or_create(project=self.project, name=class_variable, file_path=self.file_path, start_line=self.start_line, end_line=self.end_line, type=Entity.Type.VARIABLE)
-            data = {
-                'source_name': variable_entity.name,
-                'source_type': variable_entity.type,
-                'reference_type': Reference.Type.CLASS_VARIABLE,
-                'source_summary': variable_entity.summary,
-                'reference_name': variable_entity.name,
-                'referenced_entity_definition': parser.get_lines(self.start_line, self.end_line)
-            }
-            tasks.append(asyncio.create_task(process_reference(variable_entity, self, Reference.Type.CLASS_VARIABLE, data)))
-
-        results  = await asyncio.gather(*tasks)
-        for from_entity, to_entity, reference_type, description in results:
-            Reference.objects.update_or_create(from_entity=from_entity, to_entity=to_entity, type=reference_type, defaults={"description": description})
-    
-    async def generate_references_for_function(self):
-        """
-        Generate references for functions.
-        This method assumes the whole codebase has been indexed already.
-        """
-        assert self.type == Entity.Type.FUNCTION
-        file_path = os.path.join(self.project.root_dir, self.file_path)
-        parser = PythonParser(file_path)
-        function_params = parser.get_parameters_for_function(self.start_line, self.end_line)
-        tasks = []
-        async def process_reference(param_name, referenced_class):
-            description = await LLM.summarise_reference_to_other_concept({
-                    'source_name': self.name,
-                    'source_type': self.type,
-                    'reference_type': Reference.Type.FUNCTION_PARAM,
-                    'source_summary': self.summary,
-                    'reference_name': referenced_class.name,
-                    'referenced_entity_summary': referenced_class.summary
-                })
-            return (param_name, referenced_class, description)
-        
-        for param_name, param_type in function_params.items():
-            referenced_class = self.project.resolve_class_entity(param_type, self.file_path)
-            if referenced_class:
-                tasks.append(asyncio.create_task(process_reference(param_name, referenced_class)))
-
-        results = await asyncio.gather(*tasks)
-        for param_name, referenced_class, description in results:
-            Reference.objects.update_or_create(from_entity=self, to_entity=referenced_class, type=Reference.Type.FUNCTION_PARAM, metadata={"param_name": param_name}, defaults={"description": description})
-
     async def generate_references_for_higher_level_entity(self):
         # TODO: Optimize this method
         assert self.type == Entity.Type.HIGHER_LEVEL_ENTITY
@@ -449,11 +402,99 @@ class Entity(models.Model):
         """
         if self.type == Entity.Type.HIGHER_LEVEL_ENTITY:
             await self.generate_references_for_higher_level_entity()
-        elif self.type == Entity.Type.CLASS:
-            await self.generate_references_for_class()
-        elif self.type == Entity.Type.FUNCTION:
-            await self.generate_references_for_function()
+        else:
+            await self.generate_dependencies()
+
+    async def generate_nested_entity_references(self):
+        top_level_nested_entities = Entity.objects.filter(
+            project=self.project,
+            file_path=self.file_path,
+            start_line__gt=self.start_line,
+            end_line__lte=self.end_line
+        ).exclude(
+            # Exclude entities that are nested within another entity at the same level
+            start_line__gt=OuterRef("start_line"),
+            end_line__lte=OuterRef("end_line")
+        ).order_by("start_line")
+        tasks = []
+        nested_tasks = []
+
+        async def process_reference(from_entity, to_entity):
+            # TODO: Figure out how to get the right reference type
+            data = {
+                "source_name": from_entity.name,
+                "source_type": from_entity.type,
+                "reference_type": ReferenceTypeChoices.NESTED_ENTITY,
+                "source_summary": from_entity.description_summary,
+                "reference_name": to_entity.name,
+                "referenced_entity_summary": to_entity.description_summary,
+            }
+            description = await LLM.summarise_reference_to_other_concept(data)
+            return (from_entity, to_entity, Reference.Type.NESTED_ENTITY, description)
+
+        for nested_entity in top_level_nested_entities:
+            nested_tasks.append(asyncio.create_task(nested_entity.generate_nested_entity_references()))
+            tasks.append(asyncio.create_task(process_reference(nested_entity, self)))
+
+        nested_results = asyncio.gather(*nested_tasks)
+        results = await asyncio.gather(*tasks)
+        for from_entity, to_entity, reference_type, description in results:
+            Reference.objects.update_or_create(
+                from_entity=from_entity,
+                to_entity=to_entity,
+                type=reference_type,
+                defaults={"description": description}
+            )
+        
+        await nested_results
     
+    async def generate_dependencies(self):
+        """Extracts dependencies for an entity."""
+        parser = PythonParser(self.file_path)
+        exclude_lines = set()
+        tasks = []
+
+        await self.generate_nested_entity_references()
+
+        all_nested_entities = Entity.objects.filter(
+            project=self.project,
+            file_path=self.file_path,
+            start_line__gt=self.start_line,
+            end_line__lte=self.end_line
+        )
+        for nested_entity in all_nested_entities:
+            exclude_lines.update(range(nested_entity.start_line, nested_entity.end_line + 1))
+
+        async def process_reference(from_entity, to_entity, reference_type, data):
+            description = await LLM.summarise_reference_to_other_concept(data)
+            return (from_entity, to_entity, reference_type, description)
+
+        dependencies = parser.extract_dependencies(self.start_line, self.end_line, exclude_lines)
+        for dep in dependencies:
+            referenced_entity_name = dep["referenced_entity"]
+            reference_type = dep["reference_type"]
+            parent_entity_name = dep.get("parent_entity")
+            referenced_entity = self.project.resolve_entity(referenced_entity_name, self.file_path, parent_entity_name=parent_entity_name)
+            if referenced_entity:
+                data = {
+                    "source_name": self.name,
+                    "source_type": self.type,
+                    "reference_type": reference_type,
+                    "source_summary": self.summary,
+                    "reference_name": referenced_entity.name,
+                    "referenced_entity_summary": referenced_entity.summary,
+                }
+                tasks.append(asyncio.create_task(process_reference(self, referenced_entity, reference_type, data)))
+
+        results = await asyncio.gather(*tasks)
+        for from_entity, to_entity, reference_type, description in results:
+            Reference.objects.update_or_create(
+                from_entity=from_entity,
+                to_entity=to_entity,
+                type=reference_type,
+                defaults={"description": description}
+            )
+
     @classmethod
     async def batch_set_embedding_vectors(cls, entity_ids: List[int]) -> None:
         # TODO: Optimize this method
@@ -482,25 +523,16 @@ class Reference(models.Model):
 
     weight = models.IntegerField(default=1)
     
-    class Type(models.TextChoices):
-        CLASS_METHOD = 'class_method'
-        CLASS_VARIABLE = 'class_variable'
-        NESTED_CLASS = 'nested_class'
-        CLASS_INHERITANCE = 'class_inheritance'
-        FUNCTION_PARAM = 'function_param'
-        ENTITY_REFERENCE = 'entity_reference'
-
     # We intentionally omit ENTITY_REFERENCE from the WEIGHT_MAP
     # because we want to give it a sum of the aggregated weights
     WEIGHT_MAP = {
-        Type.CLASS_METHOD: 2,
-        Type.NESTED_CLASS: 2,
-        Type.CLASS_VARIABLE: 2,
-        Type.CLASS_INHERITANCE: 2,
-        Type.FUNCTION_PARAM: 1
+        ReferenceTypeChoices.CLASS_METHOD: 2,
+        ReferenceTypeChoices.CLASS_VARIABLE: 2,
+        ReferenceTypeChoices.CLASS_INHERITANCE: 2,
+        ReferenceTypeChoices.FUNCTION_PARAM: 1
     }
 
-    type = models.CharField(max_length=20, choices=Type.choices)
+    type = models.CharField(max_length=40, choices=ReferenceTypeChoices.choices)
     metadata = models.JSONField(null=True)
 
     def __str__(self):

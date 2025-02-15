@@ -1,12 +1,12 @@
 import asyncio
-from typing import List, Optional, Tuple
+from typing import Dict, List, Optional, Tuple
 
+from indexer.constants import ReferenceTypeChoices
 import tree_sitter_python as tspython
 
 from tree_sitter import Language, Parser
 
 from indexer.llm import LLM
-from indexer.utils import asyncify_iter
 
 PY_LANGUAGE = Language(tspython.language())
 parser = Parser(PY_LANGUAGE)
@@ -134,6 +134,16 @@ class PythonParser:
         ) @assignment
       )
     """)
+
+    method_call_query = PY_LANGUAGE.query(
+    """
+    (
+        call
+            function: (attribute
+                object: (identifier) @object.name
+                attribute: (identifier) @method.name)
+    )
+    """)
         
     def __init__(self, file_path):
         # TODO: Separate parsing from summarisation
@@ -208,50 +218,7 @@ class PythonParser:
         parsed_functions = await asyncio.gather(*tasks)
 
         return parsed_functions
-
-    def get_parameters_for_function(self, start_line: int, end_line: int) -> List[str]:
-        function_definition = self.get_lines(start_line, end_line)
-        function_tree = parser.parse(function_definition.encode("utf-8"))
-        function_captures = PythonParser.function_query.matches(function_tree.root_node)
-        function_dicts = [capture[1] for capture in function_captures]
-
-        # We only want to get the parameters for the top level function definition
-        function_data = function_dicts[0]
-        param_captures = PythonParser.function_param_query.matches(function_data["function.parameters"][0])
-        param_dicts = [capture[1] for capture in param_captures]
-        params = {}
-        for param in param_dicts:
-            if not "param.type" in param:
-                continue
             
-            param_name = param["param.name"][0].text.decode("utf-8")
-            param_type = param["param.type"][0].text.decode("utf-8")
-            params[param_name] = param_type
-        
-        return params
-            
-    def get_base_classes(self, start_line: int, end_line: int) -> List[str]:
-        # Get the class_definition node from the start_line and end_line
-        # And parse the class_definition node to get the base classes
-        class_definition_bytes = self.file_lines[start_line - 1 : end_line + 1]
-        class_definition = "\n".join(
-            [line.decode("utf-8") for line in class_definition_bytes]
-        )
-        class_tree = parser.parse(class_definition.encode("utf-8"))
-        captures = PythonParser.class_query.matches(class_tree.root_node)
-        class_dicts = [capture[1] for capture in captures]
-        base_classes = []
-
-        for class_data in class_dicts:
-            if "class.bases" in class_data:
-                base_classes = [
-                    node.text.decode("utf-8")
-                    for node in class_data["class.bases"][0].children
-                    if node.type == "identifier"
-                ]
-
-        return base_classes
-
     def get_imports(self):
         captures = PythonParser.import_query.matches(self.tree.root_node)
         import_dicts = [capture[1] for capture in captures]
@@ -310,8 +277,147 @@ class PythonParser:
         
         return list(class_variables)
 
-    def get_top_level_variables(self):
-        pass
+    def get_base_classes(self, start_line: int, end_line: int) -> List[Tuple[str, int]]:
+        class_definition = self.get_lines(start_line, end_line)
+        class_tree = parser.parse(class_definition.encode("utf-8"))
+        captures = PythonParser.class_query.matches(class_tree.root_node)
+        base_classes = []
 
-    def get_code_blocks(self):
-        pass
+        for class_data in [capture[1] for capture in captures]:
+            if "class.bases" in class_data:
+                base_classes.extend([
+                    (node.text.decode("utf-8"), class_data["class.name"][0].start_point[0] + 1)
+                    for node in class_data["class.bases"][0].children
+                    if node.type == "identifier"
+                ])
+
+        return base_classes
+    
+    def get_composition_relationships(self, start_line: int, end_line: int) -> List[Tuple[str, int]]:
+        class_definition = self.get_lines(start_line, end_line)
+        class_tree = parser.parse(class_definition.encode("utf-8"))
+        captures = PythonParser.instance_variable_query.matches(class_tree.root_node)
+        compositions = []
+
+        for var_data in [capture[1] for capture in captures]:
+            object_name = var_data["object.name"][0].text.decode("utf-8")
+            variable_name = var_data["variable.name"][0].text.decode("utf-8")
+            if object_name == 'self':
+                compositions.append((variable_name, var_data["object.name"][0].start_point[0] + 1))
+
+        return compositions
+
+    def get_metaclass_references(self, start_line: int, end_line: int) -> List[Tuple[str, int]]:
+        class_definition = self.get_lines(start_line, end_line)
+        class_tree = parser.parse(class_definition.encode("utf-8"))
+        captures = PythonParser.class_query.matches(class_tree.root_node)
+        metaclasses = []
+
+        for class_data in [capture[1] for capture in captures]:
+            if "class.bases" in class_data:
+                for node in class_data["class.bases"][0].children:
+                    metaclass_name = node.text.decode("utf-8")
+                    if "Meta" in metaclass_name: 
+                        metaclasses.append((metaclass_name, class_data["class.name"][0].start_point[0] + 1))
+
+        return metaclasses
+
+    def get_parameters_for_function(self, start_line: int, end_line: int) -> List[str]:
+        function_definition = self.get_lines(start_line, end_line)
+        function_tree = parser.parse(function_definition.encode("utf-8"))
+        function_captures = PythonParser.function_query.matches(function_tree.root_node)
+        function_dicts = [capture[1] for capture in function_captures]
+
+        # We only want to get the parameters for the top level function definition
+        function_data = function_dicts[0]
+        param_captures = PythonParser.function_param_query.matches(function_data["function.parameters"][0])
+        param_dicts = [capture[1] for capture in param_captures]
+        type_references = []
+        for param in param_dicts:
+            if not "param.type" in param:
+                continue
+
+            param_type = param["param.type"][0].text.decode("utf-8")
+            param_line = param["param.name"][0].start_point[0] + 1
+            type_references.append((param_type, param_line))
+        
+        return type_references
+
+    def get_class_attribute_references(self, start_line: int, end_line: int) -> List[Tuple[str, int]]:
+        snippet = self.get_lines(start_line, end_line)
+        class_tree = parser.parse(snippet.encode("utf-8"))
+        captures = PythonParser.instance_variable_query.matches(class_tree.root_node)
+        attributes = []
+
+        for attr_data in [capture[1] for capture in captures]:
+            referenced_class = attr_data["variable.name"][0].text.decode("utf-8")
+            attr_line = attr_data["object.name"][0].start_point[0] + 1
+            attributes.append((referenced_class, attr_line))
+
+        return attributes
+
+    def get_static_method_calls(self, start_line: int, end_line: int) -> List[Tuple[str, str, int]]:
+        """
+        Extracts static and class method calls within the specified lines.
+
+        Returns:
+            List[Tuple[str, str, int]]:
+                - (class_name, method_name, line_number)
+        """
+        snippet = self.get_lines(start_line, end_line)
+        snippet_tree = parser.parse(snippet.encode("utf-8"))
+        captures = PythonParser.method_call_query.matches(snippet_tree.root_node)
+        static_calls = []
+
+        for call_data in [capture[1] for capture in captures]:
+            class_name = call_data["object.name"][0].text.decode("utf-8")  # The class making the call
+            method_name = call_data["method.name"][0].text.decode("utf-8")  # The static method being called
+            call_line = call_data["object.name"][0].start_point[0] + 1  # The line number of the call
+
+            # ✅ Step 1: Ensure it's a static/class method call (not an instance call)
+            if class_name[0].isupper():
+                static_calls.append((class_name, method_name, call_line))
+
+        return static_calls
+
+    
+    def extract_dependencies(self, start_line: int, end_line: int, exclude_lines: set) -> List[Dict[str, str]]:
+        """
+        Extracts all outbound dependencies within the specified start and end lines,
+        while ignoring already-processed nested entities to prevent duplicate references.
+
+        Args:
+            start_line (int): The starting line of the entity.
+            end_line (int): The ending line of the entity.
+            exclude_lines (set[int]): A set of line numbers already processed by nested entities.
+
+        Returns:
+            list[dict]: A list of structured references, each containing:
+                - reference_type: The type of dependency.
+                - referenced_entity: The entity being referenced.
+                - referenced_type: The type of the referenced entity.
+        """
+        dependencies = []
+
+        def is_excluded(line):
+            """Returns True if a line should be skipped (belongs to a nested entity)."""
+            return line in exclude_lines
+
+        def process_reference(reference_type, entity_name, line, parent_entity=None):
+            if not is_excluded(line):
+                reference = {
+                    "reference_type": reference_type,
+                    "referenced_entity": entity_name,
+                }
+                if reference_type == ReferenceTypeChoices.STATIC_METHOD_CALL and parent_entity:
+                    reference["parent_entity"] = parent_entity
+                return reference
+
+        dependencies.extend(filter(None, map(lambda ref: process_reference(ReferenceTypeChoices.CLASS_INHERITANCE, ref[0], ref[1]), self.get_base_classes(start_line, end_line))))
+        dependencies.extend(filter(None, map(lambda ref: process_reference(ReferenceTypeChoices.CLASS_COMPOSITION, ref[0], ref[1]), self.get_composition_relationships(start_line, end_line))))
+        dependencies.extend(filter(None, map(lambda ref: process_reference(ReferenceTypeChoices.METACLASS_REFERENCE, ref[0], ref[1]), self.get_metaclass_references(start_line, end_line))))
+        dependencies.extend(filter(None, map(lambda ref: process_reference(ReferenceTypeChoices.STATIC_METHOD_CALL, ref[1], ref[2], parent_entity=ref[0]), self.get_static_method_calls(start_line, end_line))))
+        dependencies.extend(filter(None, map(lambda ref: process_reference(ReferenceTypeChoices.FUNCTION_PARAM, ref[0], ref[1]), self.get_parameters_for_function(start_line, end_line))))
+        dependencies.extend(filter(None, map(lambda ref: process_reference(ReferenceTypeChoices.CLASS_ATTRIBUTE_REFERENCE, ref[0], ref[1]), self.get_class_attribute_references(start_line, end_line))))
+
+        return dependencies
