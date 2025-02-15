@@ -3,3 +3,4 @@
 __pycache__
 
 webserver/settings/local.py
+indexer/sample_projects/*
