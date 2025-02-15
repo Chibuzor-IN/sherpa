@@ -394,7 +394,7 @@ class Entity(models.Model):
         
         results = await asyncio.gather(*tasks)
         for other_entity, summarised_reference, weight in results:
-            Reference.objects.update_or_create(from_entity=self, to_entity=other_entity, type=Reference.Type.ENTITY_REFERENCE, defaults={"description": summarised_reference, "weight": weight})
+            Reference.objects.update_or_create(from_entity=self, to_entity=other_entity, type=ReferenceTypeChoices.ENTITY_REFERENCE, defaults={"description": summarised_reference, "weight": weight})
     
     async def generate_references(self):
         """
@@ -430,7 +430,7 @@ class Entity(models.Model):
                 "referenced_entity_summary": to_entity.description_summary,
             }
             description = await LLM.summarise_reference_to_other_concept(data)
-            return (from_entity, to_entity, Reference.Type.NESTED_ENTITY, description)
+            return (from_entity, to_entity, ReferenceTypeChoices.NESTED_ENTITY, description)
 
         for nested_entity in top_level_nested_entities:
             nested_tasks.append(asyncio.create_task(nested_entity.generate_nested_entity_references()))
