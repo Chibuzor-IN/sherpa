@@ -454,7 +454,7 @@ class PythonParser:
 
         dependencies.extend(filter(None, map(lambda ref: process_reference(ReferenceTypeChoices.CLASS_INHERITANCE, ref[0], ref[1]), self.get_base_classes(start_line, end_line))))
         dependencies.extend(filter(None, map(lambda ref: process_reference(ReferenceTypeChoices.CLASS_COMPOSITION, ref[0], ref[1]), self.get_composition_relationships(start_line, end_line))))
-        dependencies.extend(filter(None, map(lambda ref: process_reference(ReferenceTypeChoices.METACLASS_REFERENCE, ref[0], ref[1]), self.get_metaclass_references(start_line, end_line))))
+        # dependencies.extend(filter(None, map(lambda ref: process_reference(ReferenceTypeChoices.METACLASS_REFERENCE, ref[0], ref[1]), self.get_metaclass_references(start_line, end_line))))
         dependencies.extend(filter(None, map(lambda ref: process_reference(ReferenceTypeChoices.CLASS_ATTRIBUTE_REFERENCE, ref[0], ref[1]), self.get_class_attribute_references(start_line, end_line))))
 
         dependencies.extend(filter(None, map(lambda ref: process_reference(ReferenceTypeChoices.STATIC_METHOD_CALL, ref[1], ref[2], parent_entity=ref[0]), self.get_static_method_calls(start_line, end_line))))
