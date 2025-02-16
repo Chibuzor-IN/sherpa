@@ -12,3 +12,5 @@ class ReferenceTypeChoices(models.TextChoices):
     FUNCTION_PARAM = 'function_param'
     ENTITY_REFERENCE = 'entity_reference'
     STATIC_METHOD_CALL = 'static_method_call'
+    FUNCTION_CALL = 'function_call'
+    DECORATOR = 'decorator'

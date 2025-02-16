@@ -380,6 +380,45 @@ class PythonParser:
 
         return static_calls
 
+    def get_regular_function_calls(self, start_line: int, end_line: int) -> List[Tuple[str, int]]:
+        """
+        Extracts calls to regular (non-static) functions within the specified lines.
+
+        Returns:
+            List[Tuple[str, int]]:
+                - (function_name, line_number)
+        """
+        snippet = self.get_lines(start_line, end_line)
+        function_tree = parser.parse(snippet.encode("utf-8"))
+        captures = PythonParser.function_call_query.matches(function_tree.root_node)
+        function_calls = []
+
+        for call_data in [capture[1] for capture in captures]:
+            function_name = call_data["function.name"][0].text.decode("utf-8")
+            call_line = call_data["function.name"][0].start_point[0] + 1
+            function_calls.append((function_name, call_line))
+
+        return function_calls
+    
+    def get_decorator_references(self, start_line: int, end_line: int) -> List[Tuple[str, int]]:
+        """
+        Extracts decorator references within the specified lines.
+
+        Returns:
+            List[Tuple[str, int]]:
+                - (decorator_name, line_number)
+        """
+        snippet = self.get_lines(start_line, end_line)
+        function_tree = parser.parse(snippet.encode("utf-8"))
+        captures = PythonParser.decorator_query.matches(function_tree.root_node)
+        decorator_references = []
+
+        for decorator_data in [capture[1] for capture in captures]:
+            decorator_name = decorator_data["decorator.name"][0].text.decode("utf-8")
+            decorator_line = decorator_data["decorator.name"][0].start_point[0] + 1
+            decorator_references.append((decorator_name, decorator_line))
+
+        return decorator_references
     
     def extract_dependencies(self, start_line: int, end_line: int, exclude_lines: set) -> List[Dict[str, str]]:
         """
@@ -416,8 +455,12 @@ class PythonParser:
         dependencies.extend(filter(None, map(lambda ref: process_reference(ReferenceTypeChoices.CLASS_INHERITANCE, ref[0], ref[1]), self.get_base_classes(start_line, end_line))))
         dependencies.extend(filter(None, map(lambda ref: process_reference(ReferenceTypeChoices.CLASS_COMPOSITION, ref[0], ref[1]), self.get_composition_relationships(start_line, end_line))))
         dependencies.extend(filter(None, map(lambda ref: process_reference(ReferenceTypeChoices.METACLASS_REFERENCE, ref[0], ref[1]), self.get_metaclass_references(start_line, end_line))))
+        dependencies.extend(filter(None, map(lambda ref: process_reference(ReferenceTypeChoices.CLASS_ATTRIBUTE_REFERENCE, ref[0], ref[1]), self.get_class_attribute_references(start_line, end_line))))
+
         dependencies.extend(filter(None, map(lambda ref: process_reference(ReferenceTypeChoices.STATIC_METHOD_CALL, ref[1], ref[2], parent_entity=ref[0]), self.get_static_method_calls(start_line, end_line))))
         dependencies.extend(filter(None, map(lambda ref: process_reference(ReferenceTypeChoices.FUNCTION_PARAM, ref[0], ref[1]), self.get_parameters_for_function(start_line, end_line))))
-        dependencies.extend(filter(None, map(lambda ref: process_reference(ReferenceTypeChoices.CLASS_ATTRIBUTE_REFERENCE, ref[0], ref[1]), self.get_class_attribute_references(start_line, end_line))))
+
+        dependencies.extend(filter(None, map(lambda ref: process_reference(ReferenceTypeChoices.FUNCTION_CALL, ref[0], "FUNCTION", ref[1]), self.get_regular_function_calls(start_line, end_line))))
+        dependencies.extend(filter(None, map(lambda ref: process_reference(ReferenceTypeChoices.DECORATOR, ref[0], "FUNCTION", ref[1]), self.get_decorator_references(start_line, end_line))))
 
         return dependencies
