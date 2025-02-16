@@ -70,46 +70,7 @@ class Project(models.Model):
       for entity in entities:
           tasks.append(asyncio.create_task(entity.generate_references()))
       
-      await asyncio.gather(*tasks)
-
-    def resolve_class_entity(self, class_name, relative_file_path):
-        # TODO: We should check if the user imported the class under an alias
-        # i.e from library_system import Person as P
-        # In this case, we should return the entity for Person, not for P
-
-        entity_in_same_file_exists = Entity.objects.filter(project=self, type=Entity.Type.CLASS, name=class_name, file_path=relative_file_path).exists()
-        if entity_in_same_file_exists:
-            return Entity.objects.get(project=self, type=Entity.Type.CLASS, name=class_name, file_path=relative_file_path)
-
-        # If the entity is not in the same file, search the whole project
-        # We have to take into account that there might be multiple entities with the same name
-        # So we have to get all the candidates and then filter by which one has an import path
-        # from the class definition to the file_path
-        # For now we'd just assume that the class is imported directly from the containing file
-        # TODO: Add support for resolving the full import graph
-        full_path = os.path.join(self.root_dir, relative_file_path)
-        parser = PythonParser(full_path)
-        resolved_import = parser.resolve_import_origin(class_name)
-        if not resolved_import:
-            return None
-        
-        module_path, actual_class_name = resolved_import
-        split_file_path = full_path.split("/")
-        split_module_path = module_path.split(".")
-        is_relative_import = module_path.startswith(".")
-        if is_relative_import:
-            split_module_path.pop(0)
-            while split_module_path[0] == '':
-                split_module_path.pop(0)
-                split_file_path.pop()
-            
-            import_path = '/'.join(split_file_path + split_module_path)
-        else:
-            import_path = module_path.replace(".", "/")
-            import_path = os.path.join(self.root_dir, import_path)
-
-        candidate = Entity.objects.filter(project=self, type=Entity.Type.CLASS, name=actual_class_name, file_path=import_path).first()
-        return candidate    
+      await asyncio.gather(*tasks) 
 
     def resolve_entity(self, entity_name, relative_file_path, parent_entity_name=None) -> 'Entity':
         # TODO: We should check if the user imported the class under an alias
@@ -117,7 +78,7 @@ class Project(models.Model):
         # In this case, we should return the entity for Person, not for P
         parent_entity = None
         if parent_entity_name:
-            parent_entity = self.resolve_class_entity(parent_entity_name, relative_file_path)
+            parent_entity = self.resolve_entity(parent_entity_name, relative_file_path)
             if not parent_entity:
                 return None
 
