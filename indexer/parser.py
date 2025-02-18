@@ -144,7 +144,16 @@ class PythonParser:
                 attribute: (identifier) @method.name)
     )
     """)
-        
+
+    function_call_query = PY_LANGUAGE.query(
+    """
+    (
+        (call
+            function: (identifier) @function.name
+        )
+    )
+    """)
+ 
     def __init__(self, file_path):
         # TODO: Separate parsing from summarisation
         data = None
@@ -328,6 +337,9 @@ class PythonParser:
         function_captures = PythonParser.function_query.matches(function_tree.root_node)
         function_dicts = [capture[1] for capture in function_captures]
 
+        if not function_dicts:
+            return []
+
         # We only want to get the parameters for the top level function definition
         function_data = function_dicts[0]
         param_captures = PythonParser.function_param_query.matches(function_data["function.parameters"][0])
@@ -380,7 +392,7 @@ class PythonParser:
 
         return static_calls
 
-    def get_regular_function_calls(self, start_line: int, end_line: int) -> List[Tuple[str, int]]:
+    def get_regular_function_calls(self, start_line: int, end_line: int, skip_local_scope_functions: bool=False) -> List[Tuple[str, int]]:
         """
         Extracts calls to regular (non-static) functions within the specified lines.
 
@@ -392,10 +404,18 @@ class PythonParser:
         function_tree = parser.parse(snippet.encode("utf-8"))
         captures = PythonParser.function_call_query.matches(function_tree.root_node)
         function_calls = []
+        # We want to be able to skip function calls that are defined within the same entity
+        function_definitions = {
+            capture[1]["function.name"][0].text.decode("utf-8")
+            for capture in PythonParser.function_query.matches(function_tree.root_node)
+        } if skip_local_scope_functions else {}
 
         for call_data in [capture[1] for capture in captures]:
             function_name = call_data["function.name"][0].text.decode("utf-8")
             call_line = call_data["function.name"][0].start_point[0] + 1
+            if skip_local_scope_functions and function_name in function_definitions:
+                continue
+            
             function_calls.append((function_name, call_line))
 
         return function_calls
@@ -460,7 +480,7 @@ class PythonParser:
         dependencies.extend(filter(None, map(lambda ref: process_reference(ReferenceTypeChoices.STATIC_METHOD_CALL, ref[1], ref[2], parent_entity=ref[0]), self.get_static_method_calls(start_line, end_line))))
         dependencies.extend(filter(None, map(lambda ref: process_reference(ReferenceTypeChoices.FUNCTION_PARAM, ref[0], ref[1]), self.get_parameters_for_function(start_line, end_line))))
 
-        dependencies.extend(filter(None, map(lambda ref: process_reference(ReferenceTypeChoices.FUNCTION_CALL, ref[0], "FUNCTION", ref[1]), self.get_regular_function_calls(start_line, end_line))))
-        dependencies.extend(filter(None, map(lambda ref: process_reference(ReferenceTypeChoices.DECORATOR, ref[0], "FUNCTION", ref[1]), self.get_decorator_references(start_line, end_line))))
+        dependencies.extend(filter(None, map(lambda ref: process_reference(ReferenceTypeChoices.FUNCTION_CALL, ref[0], "FUNCTION", ref[1]), self.get_regular_function_calls(start_line, end_line, skip_local_scope_functions=True))))
+        # dependencies.extend(filter(None, map(lambda ref: process_reference(ReferenceTypeChoices.DECORATOR, ref[0], "FUNCTION", ref[1]), self.get_decorator_references(start_line, end_line))))
 
         return dependencies

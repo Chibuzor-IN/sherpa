@@ -9,7 +9,7 @@ from typing import List, cast
 
 from django.conf import settings
 from django.db import models
-from django.db.models import Q, OuterRef
+from django.db.models import Q, OuterRef, Exists
 
 from indexer.llm import LLM
 from indexer.parser import PythonParser
@@ -82,7 +82,12 @@ class Project(models.Model):
             if not parent_entity:
                 return None
 
-        same_file_entity = Entity.objects.filter(project=self, name=entity_name, file_path=relative_file_path)
+        extra_kwargs = {}
+        if parent_entity:
+            extra_kwargs['start_line__gt'] = parent_entity.start_line
+            extra_kwargs['end_line__lte'] = parent_entity.end_line
+
+        same_file_entity = Entity.objects.filter(project=self, name=entity_name, file_path=relative_file_path, **extra_kwargs)
         if same_file_entity:
             return same_file_entity.get()
 
@@ -367,16 +372,27 @@ class Entity(models.Model):
             await self.generate_dependencies()
 
     async def generate_nested_entity_references(self):
+        nested_subquery = Entity.objects.filter(
+            project=self.project,
+            file_path=self.file_path,
+            start_line__lt=OuterRef('start_line'),
+            end_line__gt=OuterRef('end_line'),
+            start_line__gt=self.start_line,
+            end_line__lte=self.end_line,
+        )
+
         top_level_nested_entities = Entity.objects.filter(
             project=self.project,
             file_path=self.file_path,
             start_line__gt=self.start_line,
-            end_line__lte=self.end_line
-        ).exclude(
-            # Exclude entities that are nested within another entity at the same level
-            start_line__gt=OuterRef("start_line"),
-            end_line__lte=OuterRef("end_line")
+            end_line__lte=self.end_line,
+        ).annotate(
+            is_nested=Exists(nested_subquery)
+        ).filter(
+            is_nested=False
         ).order_by("start_line")
+
+
         tasks = []
         nested_tasks = []
 
@@ -411,7 +427,7 @@ class Entity(models.Model):
     
     async def generate_dependencies(self):
         """Extracts dependencies for an entity."""
-        parser = PythonParser(self.file_path)
+        parser = PythonParser(self.full_path)
         exclude_lines = set()
         tasks = []
 
