@@ -75,7 +75,7 @@ fn parse_file(parser: &mut Parser, file_path: &str) {
 }
 
 #[pyfunction]
-fn find_references(parser: &mut Parser, entity_name: &str, entity_start_line_idx: usize) -> PyResult<Vec<(String, usize, String)>> {
+fn find_references(parser: &mut Parser, entity_name: &str, entity_start_line_idx: usize, file_path: &str) -> PyResult<Vec<(String, usize, String)>> {
     let references = parser.stack_graph
         .iter_nodes()
         .filter(|handle| parser.stack_graph[*handle].is_reference());
@@ -98,7 +98,9 @@ fn find_references(parser: &mut Parser, entity_name: &str, entity_start_line_idx
                 .source_info(path.end_node)
                 .expect("Could not get source info");
             let end_symbol = &graph[end.symbol().unwrap()];
-            if !(end_symbol == entity_name && end_source_info.span.start.line == entity_start_line_idx) {
+            let end_file = &graph[end.file().unwrap()];
+
+            if !(end_symbol == entity_name && end_source_info.span.start.line == entity_start_line_idx && end_file.name() == file_path) {
               return;
             }
 
