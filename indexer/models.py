@@ -220,6 +220,30 @@ class Entity(models.Model):
     def full_path(self):
         return os.path.join(self.project.root_dir, self.file_path)
     
+    @property
+    def top_level_nested_entities(self):
+        nested_subquery = Entity.objects.filter(
+            project=self.project,
+            file_path=self.file_path,
+            start_line__lt=OuterRef('start_line'),
+            end_line__gt=OuterRef('end_line'),
+            start_line__gt=self.start_line,
+            end_line__lte=self.end_line,
+        )
+
+        top_level_nested_entities = Entity.objects.filter(
+            project=self.project,
+            file_path=self.file_path,
+            start_line__gt=self.start_line,
+            end_line__lte=self.end_line,
+        ).annotate(
+            is_nested=Exists(nested_subquery)
+        ).filter(
+            is_nested=False
+        ).order_by("start_line")
+
+        return top_level_nested_entities
+    
     @staticmethod
     async def generate_entities_at_file_path(project, relative_file_path):
         """
@@ -321,27 +345,6 @@ class Entity(models.Model):
             await self.generate_external_references(parser)
 
     async def generate_nested_entity_references(self):
-        nested_subquery = Entity.objects.filter(
-            project=self.project,
-            file_path=self.file_path,
-            start_line__lt=OuterRef('start_line'),
-            end_line__gt=OuterRef('end_line'),
-            start_line__gt=self.start_line,
-            end_line__lte=self.end_line,
-        )
-
-        top_level_nested_entities = Entity.objects.filter(
-            project=self.project,
-            file_path=self.file_path,
-            start_line__gt=self.start_line,
-            end_line__lte=self.end_line,
-        ).annotate(
-            is_nested=Exists(nested_subquery)
-        ).filter(
-            is_nested=False
-        ).order_by("start_line")
-
-
         tasks = []
         nested_tasks = []
 
@@ -358,7 +361,7 @@ class Entity(models.Model):
             description = await LLM.summarise_reference_to_other_concept(data)
             return (from_entity, to_entity, ReferenceTypeChoices.NESTED_ENTITY, description)
 
-        for nested_entity in top_level_nested_entities:
+        for nested_entity in self.top_level_nested_entities:
             nested_tasks.append(asyncio.create_task(nested_entity.generate_nested_entity_references()))
             tasks.append(asyncio.create_task(process_reference(nested_entity, self)))
 
@@ -376,6 +379,11 @@ class Entity(models.Model):
     
     async def generate_external_references(self, stack_graph_parser):
         
+        nested_entity_references_tasks = []
+        for nested_entity in self.top_level_nested_entities:
+            nested_entity_references_tasks.append(asyncio.create_task(nested_entity.generate_external_references(stack_graph_parser)))
+        
+        await asyncio.gather(*nested_entity_references_tasks)
         await self.generate_nested_entity_references()
 
         parsers: Dict[str, PythonParser] = { self.full_path: PythonParser(self.full_path) }
@@ -395,6 +403,18 @@ class Entity(models.Model):
             definition_rel_path = os.path.relpath(definition_full_path, self.project.root_dir)
             referencing_entity = Entity.objects.filter(project=self.project, file_path=definition_rel_path, start_line=definition_line_number).first()
             if not referencing_entity:
+                continue
+            
+            # If it's in range of any nested entity, we skip it
+            reference_exists_in_nested_entity = Entity.objects.filter(
+                project=self.project,
+                file_path=definition_rel_path,
+                start_line__lte=referencing_entity.start_line,
+                end_line__gte=referencing_entity.start_line,
+                level=0
+            ).exclude(id=self.id).exists()
+
+            if reference_exists_in_nested_entity:
                 continue
             
             definition_file_parser = parsers.get(definition_full_path, PythonParser(definition_full_path))
