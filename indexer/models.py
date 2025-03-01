@@ -452,7 +452,7 @@ class Reference(models.Model):
     # We intentionally omit ENTITY_REFERENCE from the WEIGHT_MAP
     # because we want to give it a sum of the aggregated weights
     WEIGHT_MAP = {
-        ReferenceTypeChoices.CLASS_METHOD: 2,
+        ReferenceTypeChoices.NESTED_ENTITY: 2,
         ReferenceTypeChoices.CLASS_VARIABLE: 2,
         ReferenceTypeChoices.CLASS_INHERITANCE: 2,
         ReferenceTypeChoices.DIRECT_REFERENCE: 1
