@@ -106,10 +106,10 @@ class LLM:
     ) -> str:
         summarise_prompt = f"""
           Given the following reference to another concept in the code, provide a summary of how the concept is used in the code snippet.
-          The reference is from {data['source_name']} of type {data['source_type']} to {data['reference_name']} with the source entity summarised as : {data['source_summary']}
-          and the type of refernce is {data['reference_type']}.
-          Referenced entitiy definition: {data['referenced_entity_definition'] if data.get('referenced_entity_definition') else 'Not provided'}
-          Referenced entity summary: {data['referenced_entity_summary'] if data.get('referenced_entity_summary') else 'Not provided'}
+          The reference is from {data['source_name']} of type {data['source_type']} to {data['referenced_entity_name']} of type {data['referenced_entity_type']}
+          and the type of reference is {data['reference_type']}.
+          Source entitiy definition: {data['source_definition'] if data.get('source_definition') else 'Not provided'}
+          Source entity summary: {data['source_summary'] if data.get('source_summary') else 'Not provided'}
         """
         return await cls.aprompt(summarise_prompt)
    
