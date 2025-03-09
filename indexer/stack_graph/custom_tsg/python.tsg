@@ -980,7 +980,7 @@ inherit .parent_module
   node @body.before_scope
   let @body.local_scope = @body.before_scope
   edge @body.input -> @body.before_scope
-
+  let @lam.call = @lam.output
   edge @lam.output -> @lam.call
 }
 
