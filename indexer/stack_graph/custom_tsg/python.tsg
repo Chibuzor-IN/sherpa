@@ -932,11 +932,23 @@ inherit .parent_module
 }
 
 (class_definition
-  superclasses: (argument_list
-    (_) @superclass)) @class
+  superclasses: (argument_list (identifier) @superclass)
+) @class
 {
   edge @class.super_scope -> @superclass.output
 }
+
+(class_definition
+  superclasses: (
+    argument_list (
+      keyword_argument value: (_) @metaclass
+    ) @_superclass
+  )
+) @class
+{
+  edge @class.super_scope -> @metaclass.output
+}
+
 
 (decorated_definition
   definition: (_) @def) @stmt
