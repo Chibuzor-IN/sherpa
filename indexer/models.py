@@ -52,13 +52,13 @@ class Project(models.Model):
         """
         Parse a folder and generate entities.
         """
-        full_path = os.path.join(self.root_dir, folder_path)
+        folder_full_path = os.path.join(self.root_dir, folder_path)
         ignore_list = ["__pycache__", ".git", "migrations", "env", "sample_projects"]
-        dir_items = [item for item in os.listdir(full_path) if item not in ignore_list]
+        dir_items = [item for item in os.listdir(folder_full_path) if item not in ignore_list]
 
         tasks = []
         for item in dir_items:
-            item_path = os.path.join(full_path, item)
+            item_path = os.path.join(folder_full_path, item)
             if os.path.isdir(item_path):
                 tasks.append(asyncio.create_task(self.parse_folder(item_path)))
             elif item.endswith(".py"):
@@ -66,6 +66,7 @@ class Project(models.Model):
                 graph_parser = self.parser_map.get('python', stack_graph.init_parser('python'))
                 self.parser_map['python'] = graph_parser
                 full_path = os.path.join(self.root_dir, relative_path)
+                print('PARSING FILE:', full_path)
                 stack_graph.parse_file(graph_parser, full_path)
                 tasks.append(asyncio.create_task(Entity.generate_entities_at_file_path(self, relative_path)))
         
@@ -348,15 +349,19 @@ class Entity(models.Model):
         tasks = []
         nested_tasks = []
 
-        async def process_reference(from_entity, to_entity):
+        self_parser = PythonParser(self.full_path)
+
+        async def process_reference(from_entity: Entity, to_entity: Entity):
             # TODO: Figure out how to get the right reference type
             data = {
                 "source_name": from_entity.name,
                 "source_type": from_entity.type,
-                "reference_type": ReferenceTypeChoices.NESTED_ENTITY,
                 "source_summary": from_entity.description_summary,
-                "reference_name": to_entity.name,
+                "source_definition": self_parser.get_lines(from_entity.start_line, from_entity.end_line),
+                "referenced_entity_name": to_entity.name,
+                "referenced_entity_type": to_entity.type,
                 "referenced_entity_summary": to_entity.description_summary,
+                "reference_type": ReferenceTypeChoices.NESTED_ENTITY,
             }
             description = await LLM.summarise_reference_to_other_concept(data)
             return (from_entity, to_entity, ReferenceTypeChoices.NESTED_ENTITY, description)
@@ -405,16 +410,14 @@ class Entity(models.Model):
             if not referencing_entity:
                 continue
             
-            # If it's in range of any nested entity, we skip it
-            reference_exists_in_nested_entity = Entity.objects.filter(
-                project=self.project,
-                file_path=definition_rel_path,
-                start_line__lte=referencing_entity.start_line,
-                end_line__gte=referencing_entity.start_line,
-                level=0
-            ).exclude(id=self.id).exists()
-
-            if reference_exists_in_nested_entity:
+            similar_reference_exists = Reference.objects.filter(
+                from_entity=referencing_entity, 
+                to_entity=self, 
+                type=reference_type,
+                start_line=definition_line_number,
+                file_path=definition_rel_path
+              ).exists()
+            if similar_reference_exists:
                 continue
             
             definition_file_parser = parsers.get(definition_full_path, PythonParser(definition_full_path))
@@ -466,6 +469,10 @@ class Reference(models.Model):
     
     description = models.TextField()
     description_embedding = VectorField(dimensions=settings.EMBEDDING_VECTOR_SIZE, blank=True, null=True)
+
+    # This is nullable because of higher level entities
+    file_path = models.CharField(max_length=4096, null=True)
+    start_line = models.IntegerField(null=True)
 
     weight = models.IntegerField(default=1)
     
