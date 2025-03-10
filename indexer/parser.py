@@ -273,6 +273,11 @@ class PythonParser:
         parsers: Dict[str, PythonParser] = {}
         for reference in references:
             (name, line_idx, reference_full_path) = reference
+            if name == 'self':
+                # We want to skip references via the self keyword
+                # as we'd cover those relationships explicitly
+                continue
+            
             parser = parsers.get(reference_full_path, PythonParser(reference_full_path))
             parsers[reference_full_path] = parser
 
