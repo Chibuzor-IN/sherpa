@@ -18,9 +18,13 @@ from indexer.utils import asyncify_iter, compute_resolution_param
 
 from pgvector.django import VectorField # type: ignore
 
+def default_ignore_list_callable():
+    return ["__pycache__", ".git", "migrations", "env"]
+
 class Project(models.Model):
     name = models.CharField(max_length=255)
     root_dir = models.CharField(max_length=4096)
+    ignore_list = models.JSONField(default=default_ignore_list_callable)
     
     parser_map = dict()
 
