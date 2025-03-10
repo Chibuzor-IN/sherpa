@@ -57,8 +57,7 @@ class Project(models.Model):
         Parse a folder and generate entities.
         """
         folder_full_path = os.path.join(self.root_dir, folder_path)
-        ignore_list = ["__pycache__", ".git", "migrations", "env", "sample_projects"]
-        dir_items = [item for item in os.listdir(folder_full_path) if item not in ignore_list]
+        dir_items = [item for item in os.listdir(folder_full_path) if item not in self.ignore_list]
 
         tasks = []
         for item in dir_items:
