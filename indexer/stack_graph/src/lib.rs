@@ -44,10 +44,10 @@ fn init_parser(language: &str) -> PyResult<Parser> {
 }
 
 #[pyfunction]
-fn parse_file(parser: &mut Parser, file_path: &str) {
-    let file_handle = parser.stack_graph.get_or_create_file(file_path);
+fn parse_file(parser: &mut Parser, absolute_file_path: &str, relative_file_path: &str) {
+    let file_handle = parser.stack_graph.get_or_create_file(relative_file_path);
     let globals = Variables::new();
-    let source_file = fs::read_to_string(file_path).expect("Error reading file");
+    let source_file = fs::read_to_string(absolute_file_path).expect("Error reading file");
     let source_code = source_file.as_str();
     parser
         .language
