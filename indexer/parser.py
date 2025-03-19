@@ -251,7 +251,8 @@ class PythonParser:
         
         return list(class_variables)
 
-    def find_node_by_position_and_text(self, node, target_row: int, target_text: str, source_bytes: bytes):
+    @classmethod
+    def find_node_by_position_and_text(cls, node, target_row: int, target_text: str, source_bytes: bytes):
         """
         Recursively search the AST for a node starting at the given row whose text matches target_text.
         """
@@ -260,7 +261,7 @@ class PythonParser:
             if node_text == target_text:
                 return node
         for child in node.children:
-            result = self.find_node_by_position_and_text(child, target_row, target_text, source_bytes)
+            result = cls.find_node_by_position_and_text(child, target_row, target_text, source_bytes)
             if result is not None:
                 return result
         return None
@@ -281,7 +282,7 @@ class PythonParser:
             parser = parsers.get(reference_rel_path, PythonParser(reference_rel_path))
             parsers[reference_rel_path] = parser
 
-            node = self.find_node_by_position_and_text(parser.tree.root_node, line_idx, name, parser.source_code)
+            node = PythonParser.find_node_by_position_and_text(parser.tree.root_node, line_idx, name, parser.source_code)
             if not node:
                 continue
             
