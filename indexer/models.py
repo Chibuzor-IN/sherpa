@@ -75,6 +75,24 @@ class Project(models.Model):
         
         await asyncio.gather(*tasks)
 
+    def dry_parse_folder(self, folder_path):
+        """
+        Parse a folder and generate entities.
+        """
+        folder_full_path = os.path.join(self.root_dir, folder_path)
+        dir_items = [item for item in os.listdir(folder_full_path) if item not in self.ignore_list]
+
+        for item in dir_items:
+            item_path = os.path.join(folder_full_path, item)
+            if os.path.isdir(item_path):
+                self.dry_parse_folder(item_path)
+            elif item.endswith(".py"):
+                relative_path = os.path.relpath(item_path, self.root_dir)
+                graph_parser = self.parser_map.get('python', stack_graph.init_parser('python'))
+                self.parser_map['python'] = graph_parser
+                full_path = os.path.join(self.root_dir, relative_path)
+                stack_graph.parse_file(graph_parser, full_path, relative_path)
+
     async def generate_references(self):
       entities = Entity.objects.filter(project=self)
       tasks = []
