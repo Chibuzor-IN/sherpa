@@ -1,7 +1,7 @@
 from typing import cast
 
 from adrf import viewsets as aviewsets
-from rest_framework import decorators, viewsets
+from rest_framework import decorators
 from rest_framework.response import Response
 
 from indexer.models import Project

@@ -44,10 +44,10 @@ fn init_parser(language: &str) -> PyResult<Parser> {
 }
 
 #[pyfunction]
-fn parse_file(parser: &mut Parser, file_path: &str) {
-    let file_handle = parser.stack_graph.get_or_create_file(file_path);
+fn parse_file(parser: &mut Parser, absolute_file_path: &str, relative_file_path: &str) {
+    let file_handle = parser.stack_graph.get_or_create_file(relative_file_path);
     let globals = Variables::new();
-    let source_file = fs::read_to_string(file_path).expect("Error reading file");
+    let source_file = fs::read_to_string(absolute_file_path).expect("Error reading file");
     let source_code = source_file.as_str();
     parser
         .language
@@ -75,7 +75,7 @@ fn parse_file(parser: &mut Parser, file_path: &str) {
 }
 
 #[pyfunction]
-fn find_references(parser: &mut Parser, entity_name: &str, entity_start_line_idx: usize) -> PyResult<Vec<(String, usize, String)>> {
+fn find_references(parser: &mut Parser, entity_name: &str, entity_start_line_idx: usize, file_path: &str) -> PyResult<Vec<(String, usize, String)>> {
     let references = parser.stack_graph
         .iter_nodes()
         .filter(|handle| parser.stack_graph[*handle].is_reference());
@@ -98,7 +98,9 @@ fn find_references(parser: &mut Parser, entity_name: &str, entity_start_line_idx
                 .source_info(path.end_node)
                 .expect("Could not get source info");
             let end_symbol = &graph[end.symbol().unwrap()];
-            if !(end_symbol == entity_name && end_source_info.span.start.line == entity_start_line_idx) {
+            let end_file = &graph[end.file().unwrap()];
+
+            if !(end_symbol == entity_name && end_source_info.span.start.line == entity_start_line_idx && end_file.name() == file_path) {
               return;
             }
 
