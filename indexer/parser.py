@@ -295,7 +295,7 @@ class PythonParser:
                 # children are the terminal nodes that contain the actual
                 # referring entity
                 match node.type:
-                    case "attribute":
+                    case "attribute" | "identifier":
                         reference_type = ReferenceTypeChoices.DIRECT_REFERENCE
                     case "call":
                         # This can be a function call or a class instantiation
