@@ -265,21 +265,21 @@ class PythonParser:
                 return result
         return None
 
-    def find_references(self, stack_graph_parser: Any, entity_name: str, entity_type: str, definition_start_line_idx: int, definition_full_path: str):
+    def find_references(self, stack_graph_parser: Any, entity_name: str, entity_type: str, definition_start_line_idx: int, definition_rel_path: str):
         # Here we will extract all references to the entity within the file
         # And return the reference type and the line number of the definition of the referring entity
-        references = stack_graph.find_references(stack_graph_parser, entity_name, definition_start_line_idx, definition_full_path)
+        references = stack_graph.find_references(stack_graph_parser, entity_name, definition_start_line_idx, definition_rel_path)
         data = []
         parsers: Dict[str, PythonParser] = {}
         for reference in references:
-            (name, line_idx, reference_full_path) = reference
+            (name, line_idx, reference_rel_path) = reference
             if name == 'self':
                 # We want to skip references via the self keyword
                 # as we'd cover those relationships explicitly
                 continue
             
-            parser = parsers.get(reference_full_path, PythonParser(reference_full_path))
-            parsers[reference_full_path] = parser
+            parser = parsers.get(reference_rel_path, PythonParser(reference_rel_path))
+            parsers[reference_rel_path] = parser
 
             node = self.find_node_by_position_and_text(parser.tree.root_node, line_idx, name, parser.source_code)
             if not node:
@@ -325,7 +325,7 @@ class PythonParser:
                 data.append({
                     "reference_type": reference_type,
                     "definition_line_number": definition_line_number,
-                    "definition_full_path": reference_full_path,
+                    "definition_rel_path": reference_rel_path,
                 })
                 
         return data

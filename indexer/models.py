@@ -1,22 +1,22 @@
 import asyncio
 import time
 import igraph
-from indexer.constants import ReferenceTypeChoices
 import leidenalg as la
 import os
 import stack_graph
 
-from typing import Dict, List, Tuple, cast
+from typing import Dict, List, cast
 
 from django.conf import settings
 from django.db import models
 from django.db.models import Q, OuterRef, Exists
 
+from pgvector.django import VectorField # type: ignore
+
+from indexer.constants import ReferenceTypeChoices
 from indexer.llm import LLM
 from indexer.parser import PythonParser
 from indexer.utils import asyncify_iter, compute_resolution_param
-
-from pgvector.django import VectorField # type: ignore
 
 def default_ignore_list_callable():
     return ["__pycache__", ".git", "migrations", "env"]
@@ -70,7 +70,7 @@ class Project(models.Model):
                 self.parser_map['python'] = graph_parser
                 full_path = os.path.join(self.root_dir, relative_path)
                 print('PARSING FILE:', full_path)
-                stack_graph.parse_file(graph_parser, full_path)
+                stack_graph.parse_file(graph_parser, full_path, relative_path)
                 tasks.append(asyncio.create_task(Entity.generate_entities_at_file_path(self, relative_path)))
         
         await asyncio.gather(*tasks)
@@ -394,9 +394,9 @@ class Entity(models.Model):
         await asyncio.gather(*nested_entity_references_tasks)
         await self.generate_nested_entity_references()
 
-        parsers: Dict[str, PythonParser] = { self.full_path: PythonParser(self.full_path) }
-        self_parser = parsers[self.full_path]
-        raw_references = self_parser.find_references(stack_graph_parser, self.name, self.type, self.start_line-1, self.full_path)
+        parsers: Dict[str, PythonParser] = { self.file_path: PythonParser(self.file_path) }
+        self_parser = parsers[self.file_path]
+        raw_references = self_parser.find_references(stack_graph_parser, self.name, self.type, self.start_line-1, self.file_path)
 
         async def process_reference(from_entity, to_entity, reference_type, data):
             description = await LLM.summarise_reference_to_other_concept(data)
@@ -407,8 +407,7 @@ class Entity(models.Model):
         for raw_reference in raw_references:
             reference_type = raw_reference["reference_type"]
             definition_line_number = raw_reference["definition_line_number"]
-            definition_full_path = raw_reference["definition_full_path"]
-            definition_rel_path = os.path.relpath(definition_full_path, self.project.root_dir)
+            definition_rel_path = raw_reference["definition_rel_path"]
             referencing_entity = Entity.objects.filter(project=self.project, file_path=definition_rel_path, start_line=definition_line_number).first()
             if not referencing_entity:
                 continue
@@ -423,8 +422,8 @@ class Entity(models.Model):
             if similar_reference_exists:
                 continue
             
-            definition_file_parser = parsers.get(definition_full_path, PythonParser(definition_full_path))
-            parsers[definition_full_path] = definition_file_parser
+            definition_file_parser = parsers.get(definition_rel_path, PythonParser(definition_rel_path))
+            parsers[definition_rel_path] = definition_file_parser
 
             data = {
                 "source_name": referencing_entity.name,
