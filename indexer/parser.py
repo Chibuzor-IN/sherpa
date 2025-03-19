@@ -230,6 +230,7 @@ class PythonParser:
         parsed_functions = await asyncio.gather(*tasks)
 
         return parsed_functions
+    
     def get_class_variables(self, start_line: int, end_line: int) -> List[str]:
         class_definition_bytes = self.file_lines[start_line - 1 : end_line + 1]
         class_definition = "\n".join(
