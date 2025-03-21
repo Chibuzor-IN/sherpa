@@ -110,7 +110,7 @@ six==1.17.0
 smart-open==7.1.0
 sniffio==1.3.1
 sqlparse==0.5.3
--e git+ssh://git@github.com/Chibuzor-IN/sherpa.git@c96109f84bd99e0258b500af2a5cf52d53280673#egg=stack_graph&subdirectory=indexer/stack_graph
+-e git+ssh://git@github.com/Chibuzor-IN/sherpa.git@8bf577aa462be7248b6c5463d5ed0553d14a6e36#egg=stack_graph&subdirectory=indexer/stack_graph
 statsmodels==0.14.4
 tenacity==9.0.0
 texttable==1.7.0
