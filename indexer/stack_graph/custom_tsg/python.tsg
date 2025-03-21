@@ -1301,6 +1301,12 @@ inherit .parent_module
   edge @case.new_bindings -> @pattern.new_bindings
 }
 
+(assignment) @assignment
+{
+  node @assignment.output
+  edge @assignment.output -> @assignment.local_scope
+}
+
 [
   (assignment
     left: (_) @pattern
