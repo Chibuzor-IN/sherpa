@@ -10,6 +10,10 @@ from graphrag.query.llm.oai.typing import OpenaiApiType
 from graphrag.query.structured_search.drift_search.drift_context import (
     DRIFTSearchContextBuilder,
 )
+from graphrag.query.structured_search.local_search.mixed_context import (
+  LocalSearchMixedContext,
+)
+from graphrag.query.structured_search.local_search.search import LocalSearch
 from graphrag.query.structured_search.drift_search.search import DRIFTSearch
 from graphrag.config.models.drift_search_config import DRIFTSearchConfig
 
@@ -42,6 +46,14 @@ class QueryEngine:
 
         text_embedder = TextEmbedding(max_retries=20)
 
+        self.local_context_builder = LocalSearchMixedContext(
+            text_embedder=text_embedder,
+            entities=self.entities,
+            entity_text_embeddings=self.description_embedding_store,
+            relationships=self.relationships,
+            text_units=self.text_units,
+        )
+
         drift_params = DRIFTSearchConfig(
             temperature=0,
             max_tokens=12_000,
@@ -50,8 +62,7 @@ class QueryEngine:
             n_depth=3,
             n=1,
         )
-
-        self.context_builder = DRIFTSearchContextBuilder(
+        self.drift_context_builder = DRIFTSearchContextBuilder(
             chat_llm=self.llm,
             text_embedder=text_embedder,
             entities=self.entities,
@@ -62,16 +73,18 @@ class QueryEngine:
             config=drift_params,
         )
 
-        self.drift_search = DRIFTSearch(llm=self.llm, context_builder=self.context_builder)
+        self.local_search = LocalSearch(llm=self.llm, context_builder=self.local_context_builder)
+        self.drift_search = DRIFTSearch(llm=self.llm, context_builder=self.drift_context_builder)
 
-    async def aquery(self, query: str) -> str:
-        data = await self.drift_search.asearch(query)
+    async def aquery(self, query: str, method='simple') -> str:
+        if method == 'simple':
+            data = await self.local_search.asearch(query)
+        else:
+            data = await self.drift_search.asearch(query)
         return data.response
 
     def query(self, query: str):
-        loop = asyncio.get_event_loop()
-        search_results = loop.run_until_complete(self.aquery(query))
-        loop.close()
+        search_results = asyncio.run(self.aquery(query))
 
         return search_results
     
