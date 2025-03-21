@@ -1,4 +1,4 @@
-import time
+import random
 import json
 import os
 
@@ -10,13 +10,18 @@ from openai import OpenAI, AsyncOpenAI
 from openai.types.beta.thread_create_params import Message
 
 class LLM:
-    client = OpenAI(
-        api_key=os.environ.get("OPENAI_API_KEY"),
-    )
-    aclient = AsyncOpenAI(
-        api_key=os.environ.get("OPENAI_API_KEY"),
-    )
+    @classmethod
+    def client(cls):
+        toss = random.randint(0, 1)
+        key = os.environ.get("OPENAI_API_KEY") if toss == 0 else os.environ.get("OPENAI_API_KEY_2")
+        return OpenAI(api_key=key)
 
+    @classmethod
+    def aclient(cls):
+        toss = random.randint(0, 1)
+        key = os.environ.get("OPENAI_API_KEY") if toss == 0 else os.environ.get("OPENAI_API_KEY_2")
+        return AsyncOpenAI(api_key=key)
+    
     @classmethod
     def build_prompt(cls, prompt_str: str, output_format: Literal['str', 'json']='str', model='o1-mini') -> str | Dict[str, Any]:
         messages = [Message(content=prompt_str, role="user")]
@@ -32,33 +37,43 @@ class LLM:
     
 
     @classmethod
-    def prompt(cls, prompt_str: str, output_format: Literal['str', 'json']='str', model='o1-mini') -> str | Dict[str, Any]:
-        model_kwargs = cls.build_prompt(prompt_str, output_format, model)
-        completion = cls.client.chat.completions.create(**model_kwargs)
-        chat_response = cast(str, completion.choices[0].message.content)
+    def prompt(cls, prompt_str: str, output_format: Literal['str', 'json']='str', model='o1-mini', retry=0) -> str | Dict[str, Any]:
+        try:
+            model_kwargs = cls.build_prompt(prompt_str, output_format, model)
+            completion = cls.client().chat.completions.create(**model_kwargs)
+            chat_response = cast(str, completion.choices[0].message.content)
 
-        if output_format == 'json':
-            data = json.loads(chat_response)
-            return data
-        
-        return chat_response
+            if output_format == 'json':
+                data = json.loads(chat_response)
+                return data
+            
+            return chat_response
+        except Exception as e:
+            if retry < 3:
+                return cls.prompt(prompt_str, output_format, model, retry+1)
+            raise e
     
     @classmethod
-    async def aprompt(cls, prompt_str: str, output_format: Literal['str', 'json']='str', model='o1-mini') -> str | Dict[str, Any]:
+    async def aprompt(cls, prompt_str: str, output_format: Literal['str', 'json']='str', model='o1-mini', retry=0) -> str | Dict[str, Any]:
         model_kwargs = cls.build_prompt(prompt_str, output_format, model)
-        completion = await cls.aclient.chat.completions.create(**model_kwargs)
+        try:
+            completion = await cls.aclient().chat.completions.create(**model_kwargs)
 
-        chat_response = cast(str, completion.choices[0].message.content)
+            chat_response = cast(str, completion.choices[0].message.content)
 
-        if output_format == 'json':
-            data = json.loads(chat_response)
-            return data
-        
-        return chat_response
+            if output_format == 'json':
+                data = json.loads(chat_response)
+                return data
+            
+            return chat_response
+        except Exception as e:
+            if retry < 3:
+                return await cls.aprompt(prompt_str, output_format, model, retry+1)
+            raise e
 
     @classmethod
     def get_embedding_vectors(cls, text: List[str]) -> List[List[float]]:
-        response = cls.client.embeddings.create(
+        response = cls.client().embeddings.create(
             input=text,
             # TODO: Move to constant
             model=settings.EMBEDDING_VECTOR_MODEL,
@@ -70,7 +85,7 @@ class LLM:
     
     @classmethod
     async def aget_embedding_vectors(cls, text: List[str]) -> List[List[float]]:
-        response = await cls.aclient.embeddings.create(
+        response = await cls.aclient().embeddings.create(
             input=text,
             # TODO: Move to constant
             model=settings.EMBEDDING_VECTOR_MODEL,
