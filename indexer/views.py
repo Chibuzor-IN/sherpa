@@ -6,6 +6,7 @@ from adrf import viewsets as aviewsets
 from rest_framework import decorators
 from rest_framework.response import Response
 
+from indexer.authentication import APIKeyAuthentication
 from indexer.models import Project
 from indexer.serializers import MinimalProjectSerializer, ProjectSerializer
 
@@ -14,6 +15,7 @@ from query.engine import QueryEngine
 class ProjectViewset(aviewsets.ModelViewSet):
     queryset = Project.objects.all()
     serializer_class = ProjectSerializer
+    authentication_classes = [APIKeyAuthentication]
 
     def get_serializer_class(self):
         if self.action == 'list':
