@@ -206,13 +206,12 @@ class ProjectVisibility(models.Model):
     
 class UserAPIKey(models.Model):
     user = models.OneToOneField(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name="api_key")
-    key = models.CharField(max_length=255)
+    key_hash = models.IntegerField(max_length=255)
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
 
     def __str__(self):
         return f"API Key for {self.user.username}"
-
 
 class Entity(models.Model):
     project = models.ForeignKey(Project, on_delete=models.CASCADE, related_name="entities")

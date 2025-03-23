@@ -14,7 +14,7 @@ class APIKeyAuthentication(authentication.BaseAuthentication):
             return None
 
         try:
-            api_key = UserAPIKey.objects.get(key=api_key_str)
+            api_key = UserAPIKey.objects.get(key_hash=hash(api_key_str))
             user = api_key.user
             return (user, None)
         except UserAPIKey.DoesNotExist:
