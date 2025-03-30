@@ -1,8 +1,8 @@
-# from django.urls import path
+from django.urls import path
 
 from rest_framework import routers
 
-from indexer.views import ProjectViewset
+from indexer.views import AuthView, ProjectViewset
 
 urlpatterns = []
 
@@ -10,3 +10,7 @@ urlpatterns = []
 router = routers.SimpleRouter(trailing_slash=False)
 router.register(r'projects', ProjectViewset, basename='projects')
 urlpatterns += router.urls
+
+urlpatterns += [
+    path('validate-key/', AuthView.as_view(), name='auth'),
+]

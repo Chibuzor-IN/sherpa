@@ -5,6 +5,8 @@ from django.shortcuts import get_object_or_404
 from adrf import viewsets as aviewsets
 from rest_framework import decorators
 from rest_framework.response import Response
+from rest_framework.views import APIView
+from rest_framework.permissions import IsAuthenticated
 
 from indexer.authentication import APIKeyAuthentication
 from indexer.models import Project
@@ -12,6 +14,13 @@ from indexer.serializers import MinimalProjectSerializer, ProjectSerializer
 
 from query.engine import QueryEngine
 
+class AuthView(APIView):
+    authentication_classes = [APIKeyAuthentication]
+    permission_classes = [IsAuthenticated]
+
+    def get(self, *args, **kwargs) -> Response:
+        return Response(status=200)
+    
 class ProjectViewset(aviewsets.ModelViewSet):
     queryset = Project.objects.all()
     serializer_class = ProjectSerializer
@@ -39,7 +48,7 @@ class ProjectViewset(aviewsets.ModelViewSet):
             return get_object_or_404(Project, pk=int(lookup_value))
         else:
             # Otherwise, assume it's a slug (or other unique string field).
-            return get_object_or_404(Project, git_origin=lookup_value)
+            return get_object_or_404(Project, git_origin_digest=lookup_value)
         
     async def create(self, request, *args, **kwargs):
         pass
@@ -51,8 +60,9 @@ class ProjectViewset(aviewsets.ModelViewSet):
     async def query(self, request, *args, **kwargs):
         project = cast(Project, self.get_object())
         query = request.data.get('query')
+        mode = request.data.get('mode', 'simple')
 
         qe = QueryEngine(project.id)
-        answer = await qe.aquery(query)
+        answer = await qe.aquery(query, method=mode)
 
         return Response({'answer': answer})

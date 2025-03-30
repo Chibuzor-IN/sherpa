@@ -1,4 +1,5 @@
 import asyncio
+import hashlib
 import time
 import igraph
 import leidenalg as la
@@ -25,7 +26,7 @@ class Project(models.Model):
     name = models.CharField(max_length=255)
     root_dir = models.CharField(max_length=4096)
     ignore_list = models.JSONField(default=default_ignore_list_callable)
-    git_origin = models.CharField(max_length=4096, null=True)
+    git_origin_digest = models.CharField(max_length=4096, null=True)
     
     parser_map = dict()
 
@@ -206,7 +207,7 @@ class ProjectVisibility(models.Model):
     
 class UserAPIKey(models.Model):
     user = models.OneToOneField(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name="api_key")
-    key_hash = models.BigIntegerField(max_length=255)
+    key_hash = models.CharField(max_length=255)
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
 
@@ -296,7 +297,7 @@ class Entity(models.Model):
             entities = await parse_func()
             tasks = []
             async def parse_entity(entity):
-                entity['content_hash'] = hash(entity['definition'])
+                entity['content_hash'] = hashlib.sha256(entity['definition'].encode()).hexdigest()
                 entity['description_summary'] = await LLM.summarise_entity_description(entity['full_description'])
                 return entity
             
