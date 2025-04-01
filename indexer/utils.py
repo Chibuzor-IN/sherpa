@@ -36,3 +36,9 @@ async def asyncify_iter(iter):
     """
     for item in iter:
         yield item
+
+def semaphored_routine(semaphore, func):
+    async def wrapper(*args, **kwargs):
+        async with semaphore:
+            return await func(*args, **kwargs)
+    return wrapper
