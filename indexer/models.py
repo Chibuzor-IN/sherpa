@@ -17,7 +17,7 @@ from pgvector.django import VectorField # type: ignore
 from indexer.constants import ReferenceTypeChoices
 from indexer.llm import LLM
 from indexer.parser import PythonParser
-from indexer.utils import asyncify_iter, compute_resolution_param
+from indexer.utils import asyncify_iter, compute_resolution_param, semaphored_routine
 
 def default_ignore_list_callable():
     return ["__pycache__", ".git", "migrations", "env"]
@@ -54,18 +54,21 @@ class Project(models.Model):
         await Entity.batch_set_embedding_vectors(project_entity_ids)
         await Reference.batch_set_embedding_vectors(project_reference_ids)
 
-    async def parse_folder(self, folder_path):
+    async def parse_folder(self, folder_path, generate_entities_semaphore=None):
         """
         Parse a folder and generate entities.
         """
         folder_full_path = os.path.join(self.root_dir, folder_path)
         dir_items = [item for item in os.listdir(folder_full_path) if item not in self.ignore_list]
-
+        # Picking 90 here as a safe value as the default max_connections
+        # for postgres is 100
+        base_semaphore = asyncio.Semaphore(90)
+        active_semaphore = generate_entities_semaphore or base_semaphore
         tasks = []
         for item in dir_items:
             item_path = os.path.join(folder_full_path, item)
             if os.path.isdir(item_path):
-                tasks.append(asyncio.create_task(self.parse_folder(item_path)))
+                tasks.append(asyncio.create_task(self.parse_folder(item_path, active_semaphore)))
             elif item.endswith(".py"):
                 relative_path = os.path.relpath(item_path, self.root_dir)
                 graph_parser = self.parser_map.get('python', stack_graph.init_parser('python'))
@@ -73,7 +76,9 @@ class Project(models.Model):
                 full_path = os.path.join(self.root_dir, relative_path)
                 print('PARSING FILE:', full_path)
                 stack_graph.parse_file(graph_parser, full_path, relative_path)
-                tasks.append(asyncio.create_task(Entity.generate_entities_at_file_path(self, relative_path)))
+                generate_entities_function = lambda: Entity.generate_entities_at_file_path(self, relative_path)
+                semaphored_generate_entities_function = semaphored_routine(active_semaphore, generate_entities_function)
+                tasks.append(asyncio.create_task(semaphored_generate_entities_function()))
         
         await asyncio.gather(*tasks)
 
@@ -431,9 +436,9 @@ class Entity(models.Model):
         await asyncio.gather(*nested_entity_references_tasks)
         await self.generate_nested_entity_references()
 
-        parsers: Dict[str, PythonParser] = { self.file_path: PythonParser(self.file_path) }
-        self_parser = parsers[self.file_path]
-        raw_references = self_parser.find_references(stack_graph_parser, self.name, self.type, self.start_line-1, self.file_path)
+        parsers: Dict[str, PythonParser] = { self.full_path: PythonParser(self.full_path) }
+        self_parser = parsers[self.full_path]
+        raw_references = self_parser.find_references(stack_graph_parser, self.name, self.type, self.start_line-1, self.file_path, self.project.root_dir)
 
         async def process_reference(from_entity, to_entity, reference_type, data):
             description = await LLM.summarise_reference_to_other_concept(data)
@@ -445,6 +450,7 @@ class Entity(models.Model):
             reference_type = raw_reference["reference_type"]
             definition_line_number = raw_reference["definition_line_number"]
             definition_rel_path = raw_reference["definition_rel_path"]
+            definition_full_path = os.path.join(self.project.root_dir, definition_rel_path)
             referencing_entity = Entity.objects.filter(project=self.project, file_path=definition_rel_path, start_line=definition_line_number).first()
             if not referencing_entity:
                 continue
@@ -459,7 +465,7 @@ class Entity(models.Model):
             if similar_reference_exists:
                 continue
             
-            definition_file_parser = parsers.get(definition_rel_path, PythonParser(definition_rel_path))
+            definition_file_parser = parsers.get(definition_rel_path, PythonParser(definition_full_path))
             parsers[definition_rel_path] = definition_file_parser
 
             data = {
