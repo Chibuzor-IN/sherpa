@@ -1,3 +1,4 @@
+use std::collections::HashMap;
 use std::fs;
 
 use pyo3::prelude::*;
@@ -14,6 +15,8 @@ struct Parser {
     language: StackGraphLanguage,
     partials: PartialPaths,
     db: Database,
+    reference_map: HashMap<(String, usize, String), Vec<(String, usize, String)>>,
+    primed: bool,
 }
 
 #[pyfunction]
@@ -33,6 +36,8 @@ fn init_parser(language: &str) -> PyResult<Parser> {
                     .expect("Error getting language"),
                 partials: PartialPaths::new(),
                 db: Database::new(),
+                reference_map: HashMap::new(),
+                primed: false,
             };
             Ok(parser)
         }
@@ -75,11 +80,14 @@ fn parse_file(parser: &mut Parser, absolute_file_path: &str, relative_file_path:
 }
 
 #[pyfunction]
-fn find_references(parser: &mut Parser, entity_name: &str, entity_start_line_idx: usize, file_path: &str) -> PyResult<Vec<(String, usize, String)>> {
-    let references = parser.stack_graph
+fn prime_find_references(parser: &mut Parser) {
+    if parser.primed {
+        return;
+    }
+    let references = parser
+        .stack_graph
         .iter_nodes()
         .filter(|handle| parser.stack_graph[*handle].is_reference());
-    let mut results = Vec::new();
     ForwardPartialPathStitcher::find_all_complete_partial_paths(
         &mut DatabaseCandidates::new(&parser.stack_graph, &mut parser.partials, &mut parser.db),
         references,
@@ -100,28 +108,58 @@ fn find_references(parser: &mut Parser, entity_name: &str, entity_start_line_idx
             let end_symbol = &graph[end.symbol().unwrap()];
             let end_file = &graph[end.file().unwrap()];
 
-            if !(end_symbol == entity_name && end_source_info.span.start.line == entity_start_line_idx && end_file.name() == file_path) {
-              return;
-            }
-
             let start_symbol = &graph[start.symbol().unwrap()];
             let start_file = &graph[start.file().unwrap()];
-            results.push((
-              format!("{}", start_symbol),
-              start_source_info.span.start.line,
-              format!("{}", start_file.name()),
-            ));
+
+            let key = (
+                end_symbol.to_string(),
+                end_source_info.span.start.line,
+                end_file.name().to_string(),
+            );
+            // let value = (start_symbol.to_string(), start_source_info.span.start.line, start_file.name().to_string());
+            // Add the reference to the map
+            let value = vec![(
+                start_symbol.to_string(),
+                start_source_info.span.start.line,
+                start_file.name().to_string(),
+            )];
+            parser
+                .reference_map
+                .entry(key)
+                .or_insert_with(Vec::new)
+                .extend(value);
         },
     )
     .expect("No path");
+    parser.primed = true;
+}
 
-    return Ok(results);
+#[pyfunction]
+fn find_references(
+    parser: &mut Parser,
+    entity_name: &str,
+    entity_start_line_idx: usize,
+    file_path: &str,
+) -> PyResult<Vec<(String, usize, String)>> {
+    if !parser.primed {
+      prime_find_references(parser);
+    }
+    if let Some(references) = parser.reference_map.get(&(
+        entity_name.to_string(),
+        entity_start_line_idx,
+        file_path.to_string(),
+    )) {
+        return Ok(references.clone());
+    }
+
+    return Ok(vec![]);
 }
 
 #[pymodule]
 fn stack_graph(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(init_parser, m)?)?;
     m.add_function(wrap_pyfunction!(parse_file, m)?)?;
+    m.add_function(wrap_pyfunction!(prime_find_references, m)?)?;
     m.add_function(wrap_pyfunction!(find_references, m)?)?;
     Ok(())
 }
