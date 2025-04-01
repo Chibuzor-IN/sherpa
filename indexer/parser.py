@@ -1,4 +1,5 @@
 import asyncio
+import os
 import stack_graph
 
 from typing import Any, Dict, List
@@ -267,7 +268,7 @@ class PythonParser:
                 return result
         return None
 
-    def find_references(self, stack_graph_parser: Any, entity_name: str, entity_type: str, definition_start_line_idx: int, definition_rel_path: str):
+    def find_references(self, stack_graph_parser: Any, entity_name: str, entity_type: str, definition_start_line_idx: int, definition_rel_path: str, project_base_path: str) -> List[Dict[str, Any]]:
         # Here we will extract all references to the entity within the file
         # And return the reference type and the line number of the definition of the referring entity
         references = stack_graph.find_references(stack_graph_parser, entity_name, definition_start_line_idx, definition_rel_path)
@@ -280,8 +281,9 @@ class PythonParser:
                 # as we'd cover those relationships explicitly
                 continue
             
-            parser = parsers.get(reference_rel_path, PythonParser(reference_rel_path))
-            parsers[reference_rel_path] = parser
+            reference_full_path = os.path.join(project_base_path, reference_rel_path)
+            parser = parsers.get(reference_full_path, PythonParser(reference_full_path))
+            parsers[reference_full_path] = parser
 
             node = PythonParser.find_node_by_position_and_text(parser.tree.root_node, line_idx, name, parser.source_code)
             if not node:
