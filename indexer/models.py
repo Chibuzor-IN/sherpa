@@ -62,7 +62,7 @@ class Project(models.Model):
         dir_items = [item for item in os.listdir(folder_full_path) if item not in self.ignore_list]
         # Picking 90 here as a safe value as the default max_connections
         # for postgres is 100
-        base_semaphore = asyncio.Semaphore(90)
+        base_semaphore = asyncio.Semaphore(20)
         active_semaphore = generate_entities_semaphore or base_semaphore
         tasks = []
         for item in dir_items:
@@ -76,9 +76,8 @@ class Project(models.Model):
                 full_path = os.path.join(self.root_dir, relative_path)
                 print('PARSING FILE:', full_path)
                 stack_graph.parse_file(graph_parser, full_path, relative_path)
-                generate_entities_function = lambda: Entity.generate_entities_at_file_path(self, relative_path)
-                semaphored_generate_entities_function = semaphored_routine(active_semaphore, generate_entities_function)
-                tasks.append(asyncio.create_task(semaphored_generate_entities_function()))
+                semaphored_generate_entities_function = semaphored_routine(active_semaphore, Entity.generate_entities_at_file_path)
+                tasks.append(asyncio.create_task(semaphored_generate_entities_function(self, relative_path)))
         
         await asyncio.gather(*tasks)
 
@@ -103,8 +102,10 @@ class Project(models.Model):
     async def generate_references(self):
       entities = Entity.objects.filter(project=self)
       tasks = []
+      semaphore = asyncio.Semaphore(20)
       for entity in entities:
-          tasks.append(asyncio.create_task(entity.generate_references(parser=self.parser_map['python'])))
+          semaphored_generate_references = semaphored_routine(semaphore, entity.generate_references)
+          tasks.append(asyncio.create_task(semaphored_generate_references(parser=self.parser_map['python'])))
       
       await asyncio.gather(*tasks) 
 
@@ -478,6 +479,7 @@ class Entity(models.Model):
                 "referenced_entity_summary": self.description_summary,
                 "reference_type": reference_type,
             }
+            print('PROCESSING REFERENCE : ', data)
             tasks.append(asyncio.create_task(process_reference(referencing_entity, self, reference_type, data)))
         
         results = await asyncio.gather(*tasks)
