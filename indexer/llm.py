@@ -23,7 +23,7 @@ class LLM:
         return AsyncOpenAI(api_key=key)
     
     @classmethod
-    def build_prompt(cls, prompt_str: str, output_format: Literal['str', 'json']='str', model='o3-mini') -> str | Dict[str, Any]:
+    def build_prompt(cls, prompt_str: str, output_format: Literal['str', 'json']='str', model='gpt-4.1-nano-2025-04-14') -> str | Dict[str, Any]:
         messages = [Message(content=prompt_str, role="user")]
         model_kwargs = {
             "model": model,
@@ -37,7 +37,7 @@ class LLM:
     
 
     @classmethod
-    def prompt(cls, prompt_str: str, output_format: Literal['str', 'json']='str', model='o3-mini', retry=0) -> str | Dict[str, Any]:
+    def prompt(cls, prompt_str: str, output_format: Literal['str', 'json']='str', model='gpt-4.1-nano-2025-04-14', retry=0) -> str | Dict[str, Any]:
         try:
             model_kwargs = cls.build_prompt(prompt_str, output_format, model)
             completion = cls.client().chat.completions.create(**model_kwargs)
@@ -54,7 +54,7 @@ class LLM:
             raise e
     
     @classmethod
-    async def aprompt(cls, prompt_str: str, output_format: Literal['str', 'json']='str', model='o3-mini', retry=0) -> str | Dict[str, Any]:
+    async def aprompt(cls, prompt_str: str, output_format: Literal['str', 'json']='str', model='gpt-4.1-nano-2025-04-14', retry=0) -> str | Dict[str, Any]:
         model_kwargs = cls.build_prompt(prompt_str, output_format, model)
         try:
             completion = await cls.aclient().chat.completions.create(**model_kwargs)
@@ -149,8 +149,8 @@ class LLM:
         # Here we want to summarise the community description in 50 words
         # And also name the community
         prompt = f"""
-        Look at the following community description and give a semantic summary of what it does
-        and name the community?
+        Look at the following community description and give a semantic summary of what it does in not more than 50 words
+        and name the community.
         Try to understand the description and come up with a concise name that captures the essence of the community
         {community_description}.
         Return a JSON object in this format {{
@@ -158,8 +158,8 @@ class LLM:
           'description': 'Community Description'
         }}
         """ if is_higher_level else f"""
-        Look at the following community description and give a semantic summary of what it does
-        and name the community?
+        Look at the following community description and give a semantic summary of what it does in not more than 50 words
+        and name the community
         If the community is clustered around a particular class, just return the 
         name of the class
         {community_description}.
@@ -170,8 +170,8 @@ class LLM:
         """
 
 
-        data = await cls.aprompt(prompt, output_format='json', model='gpt-4o')
+        data = await cls.aprompt(prompt, output_format='json', model='gpt-4.1-mini-2025-04-14')
         name = data['name']
-        description = data['description']
+        description = data.get('description', community_description)
 
         return name, description
