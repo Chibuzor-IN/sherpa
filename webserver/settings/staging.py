@@ -25,3 +25,6 @@ DATABASES = {
 ALLOWED_HOSTS = [
   'api.sherpa.chibuzor.dev',
 ]
+
+STATIC_ROOT = "/var/www/api.sherpa.chibuzor.dev/static/"
+MEDIA_ROOT = "/var/www/api.sherpa.chibuzor.dev/media/"
