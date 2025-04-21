@@ -1,5 +1,5 @@
 setup:
-	cp config/nginx.conf /etc/nginx/sites-available/default
+	cp config/nginx.conf /etc/nginx/conf.d/sherpa.conf
 	cp config/daphne.conf /etc/supervisor/conf.d/daphne.conf
 	supervisorctl reread
 	supervisorctl update
