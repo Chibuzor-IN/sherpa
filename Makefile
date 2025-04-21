@@ -3,7 +3,7 @@ install:
 	cd indexer/stack_graph && maturin develop
 	
 setup:
-	cp config/nginx.conf /etc/nginx/conf.d/sherpa.conf
+	cp config/nginx.conf /etc/nginx/nginx.conf
 	cp config/daphne.$(env).conf /etc/supervisor/conf.d/daphne.conf
 	supervisorctl reread
 	supervisorctl update
