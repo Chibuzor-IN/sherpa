@@ -9,6 +9,7 @@ https://docs.djangoproject.com/en/5.1/topics/settings/
 For the full list of settings and their values, see
 https://docs.djangoproject.com/en/5.1/ref/settings/
 """
+import os
 
 from pathlib import Path
 
@@ -20,7 +21,7 @@ BASE_DIR = Path(__file__).resolve().parent.parent
 # See https://docs.djangoproject.com/en/5.1/howto/deployment/checklist/
 
 # SECURITY WARNING: keep the secret key used in production secret!
-SECRET_KEY = 'django-insecure-564h0r%qgkd^t*gf#vx0%i-@f2qghd%fo%hb&lf7*g!k_883()'
+SECRET_KEY = os.environ['SHERPA_SECRET_KEY']
 
 # SECURITY WARNING: don't run with debug turned on in production!
 DEBUG = False
@@ -125,3 +126,6 @@ STATIC_URL = 'static/'
 DEFAULT_AUTO_FIELD = 'django.db.models.BigAutoField'
 EMBEDDING_VECTOR_SIZE = 3072
 EMBEDDING_VECTOR_MODEL = 'text-embedding-3-large'
+
+# TODO: Figure out how to get vector store working without this
+os.environ["DJANGO_ALLOW_ASYNC_UNSAFE"] = "true"
