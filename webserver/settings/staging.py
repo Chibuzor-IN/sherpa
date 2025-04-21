@@ -21,3 +21,7 @@ DATABASES = {
         'PORT': os.environ['SHERPA_DB_PORT'],
     },
 }
+
+ALLOWED_HOSTS = [
+  'api.sherpa.chibuzor.dev',
+]
