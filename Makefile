@@ -4,7 +4,7 @@ install:
 	
 setup:
 	cp config/nginx.conf /etc/nginx/conf.d/sherpa.conf
-	cp config/daphne.conf /etc/supervisor/conf.d/daphne.conf
+	cp config/daphne.$(env).conf /etc/supervisor/conf.d/daphne.conf
 	supervisorctl reread
 	supervisorctl update
 	supervisorctl restart all
