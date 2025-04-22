@@ -120,7 +120,8 @@ class TreeSitterParser:
                 continue
             
             reference_full_path = os.path.join(project_base_path, reference_rel_path)
-            parser = parsers.get(reference_full_path, TreeSitterParser(reference_full_path))
+            ParserClass = self.__class__
+            parser = parsers.get(reference_full_path, ParserClass(reference_full_path))
             parsers[reference_full_path] = parser
 
             node = TreeSitterParser.find_node_by_position_and_text(parser.tree.root_node, line_idx, name, parser.source_code)
