@@ -27,6 +27,7 @@ class TreeSitterParser:
         self.file_lines = data.split(b"\n")
     
     def get_lines(self, start_line: int, end_line: int) -> str:
+        start_line = max(1, start_line)
         line_bytes = self.file_lines[start_line - 1 : end_line + 1]
         lines = "\n".join(
             [line.decode("utf-8") for line in line_bytes]
