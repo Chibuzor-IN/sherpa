@@ -108,7 +108,8 @@ class Project(models.Model):
       semaphore = asyncio.Semaphore(20)
       for entity in entities:
           semaphored_generate_references = semaphored_routine(semaphore, entity.generate_references)
-          tasks.append(asyncio.create_task(semaphored_generate_references(parser=self.parser_map['python'])))
+          extension = DynamicParserSelector.get_extension(entity.full_path)
+          tasks.append(asyncio.create_task(semaphored_generate_references(parser=self.parser_map[extension])))
       
       await asyncio.gather(*tasks) 
 
