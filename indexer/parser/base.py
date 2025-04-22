@@ -5,48 +5,24 @@ import stack_graph
 from typing import Any, Dict, List
 
 from indexer.constants import ReferenceTypeChoices
-import tree_sitter_python as tspython
 
-from tree_sitter import Language, Parser
+from tree_sitter import Parser
 
 from indexer.llm import LLM
 
-PY_LANGUAGE = Language(tspython.language())
-parser = Parser(PY_LANGUAGE)
+class TreeSitterParser:
+    class_query = None
+    function_query = None
 
-class PythonParser:
-    class_query = PY_LANGUAGE.query(
-        """
-        (
-          (class_definition
-            name: (identifier) @class.name
-            superclasses: (argument_list)? @class.bases
-            body: (block) @class.body
-          )
-        )
-    """
-    )
-
-    function_query = PY_LANGUAGE.query(
-        """
-      (
-        (function_definition
-          name: (identifier) @function.name
-          parameters: (parameters) @function.parameters
-          body: (block) @function.body
-        )
-      )
-    """
-    )
+    parser: Parser = None
 
     def __init__(self, file_path):
-        # TODO: Separate parsing from summarisation
         data = None
         with open(file_path, "r") as file:
             data = file.read()
 
         data = data.encode("utf-8")
-        self.tree = parser.parse(data)
+        self.tree = self.parser.parse(data)
         self.source_code = data
         self.file_lines = data.split(b"\n")
     
@@ -60,7 +36,7 @@ class PythonParser:
         
     async def get_classes(self):
         # TODO: Collapse get_classes and get_functions into a single method
-        captures = PythonParser.class_query.matches(self.tree.root_node)
+        captures = self.class_query.matches(self.tree.root_node)
         class_dicts = [capture[1] for capture in captures]
         
         async def process_class_data(class_data):
@@ -87,7 +63,7 @@ class PythonParser:
         return parsed_classes
 
     async def get_functions(self):
-        captures = PythonParser.function_query.matches(self.tree.root_node)
+        captures = self.function_query.matches(self.tree.root_node)
         function_dicts = [capture[1] for capture in captures]
 
         async def process_function_data(func_data):
@@ -134,7 +110,7 @@ class PythonParser:
         # And return the reference type and the line number of the definition of the referring entity
         references = stack_graph.find_references(stack_graph_parser, entity_name, definition_start_line_idx, definition_rel_path)
         data = []
-        parsers: Dict[str, PythonParser] = {}
+        parsers: Dict[str, TreeSitterParser] = {}
         for reference in references:
             (name, line_idx, reference_rel_path) = reference
             if name == 'self':
@@ -143,10 +119,10 @@ class PythonParser:
                 continue
             
             reference_full_path = os.path.join(project_base_path, reference_rel_path)
-            parser = parsers.get(reference_full_path, PythonParser(reference_full_path))
+            parser = parsers.get(reference_full_path, TreeSitterParser(reference_full_path))
             parsers[reference_full_path] = parser
 
-            node = PythonParser.find_node_by_position_and_text(parser.tree.root_node, line_idx, name, parser.source_code)
+            node = TreeSitterParser.find_node_by_position_and_text(parser.tree.root_node, line_idx, name, parser.source_code)
             if not node:
                 continue
             

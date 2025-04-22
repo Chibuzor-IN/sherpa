@@ -23,7 +23,7 @@ struct Parser {
 fn init_parser(language: &str) -> PyResult<Parser> {
     let stack_graph = StackGraph::new();
     match language {
-        "python" => {
+        "py" => {
             let grammar: tree_sitter::Language = tree_sitter_python::LANGUAGE.into();
             let manifest_dir = env!("CARGO_MANIFEST_DIR");
             let tsg_source_file =

@@ -1,0 +1,34 @@
+import tree_sitter_python as tspython
+
+from tree_sitter import Language, Parser
+
+from indexer.parser.base import TreeSitterParser
+
+PY_LANGUAGE = Language(tspython.language())
+
+class PythonParser(TreeSitterParser):
+    class_query = PY_LANGUAGE.query(
+        """
+        (
+          (class_definition
+            name: (identifier) @class.name
+            superclasses: (argument_list)? @class.bases
+            body: (block) @class.body
+          )
+        )
+    """
+    )
+
+    function_query = PY_LANGUAGE.query(
+        """
+      (
+        (function_definition
+          name: (identifier) @function.name
+          parameters: (parameters) @function.parameters
+          body: (block) @function.body
+        )
+      )
+    """
+    )
+
+    parser = Parser(PY_LANGUAGE)
