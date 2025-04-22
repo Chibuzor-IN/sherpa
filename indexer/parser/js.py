@@ -15,7 +15,7 @@ class JavascriptParser(TreeSitterParser):
         (
           (class_declaration
             name: (identifier) @class.name
-            (extends_clause
+            (class_heritage
               (identifier)? @class.bases)? 
             body: (class_body) @class.body
           )
@@ -47,8 +47,11 @@ class TypescriptParser(TreeSitterParser):
         (
           (class_declaration
             name: (type_identifier) @class.name
-            (extends_clause
-              (type_identifier)? @class.bases)? 
+            (class_heritage
+               (extends_clause
+                  value: (identifier)? @class.bases
+               )
+            )? 
             body: (class_body) @class.body
           )
         )
@@ -66,6 +69,7 @@ class TypescriptParser(TreeSitterParser):
         )
         """
     )
+    parser = Parser(TS_LANGUAGE)
 
 class JSXParser(JavascriptParser):
   pass
