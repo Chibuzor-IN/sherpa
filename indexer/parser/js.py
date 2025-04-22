@@ -6,7 +6,8 @@ from tree_sitter import Language, Parser
 from indexer.parser.base import TreeSitterParser
 
 JS_LANGUAGE = Language(tsjavascript.language())
-TS_LANGUAGE = Language(tstypescript.language())
+TS_LANGUAGE = Language(tstypescript.language_typescript())
+TSX_LANGUAGE = Language(tstypescript.language_tsx())
 
 class JavascriptParser(TreeSitterParser):
     class_query = JS_LANGUAGE.query(
@@ -70,4 +71,4 @@ class JSXParser(JavascriptParser):
   pass
 
 class TSXParser(TypescriptParser):
-  pass
+    parser = Parser(TSX_LANGUAGE)
