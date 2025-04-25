@@ -16,7 +16,8 @@ from pgvector.django import VectorField # type: ignore
 
 from indexer.constants import ReferenceTypeChoices
 from indexer.llm import LLM
-from indexer.parser import PythonParser
+from indexer.parser.base import TreeSitterParser
+from indexer.parser.selector import DynamicParserSelector
 from indexer.utils import asyncify_iter, compute_resolution_param, semaphored_routine
 
 def default_ignore_list_callable():
@@ -69,10 +70,11 @@ class Project(models.Model):
             item_path = os.path.join(folder_full_path, item)
             if os.path.isdir(item_path):
                 tasks.append(asyncio.create_task(self.parse_folder(item_path, active_semaphore)))
-            elif item.endswith(".py"):
+            elif DynamicParserSelector.is_supported_extension(item_path):
+                extension = DynamicParserSelector.get_extension(item_path)
                 relative_path = os.path.relpath(item_path, self.root_dir)
-                graph_parser = self.parser_map.get('python', stack_graph.init_parser('python'))
-                self.parser_map['python'] = graph_parser
+                graph_parser = self.parser_map.get(extension, stack_graph.init_parser(extension))
+                self.parser_map[extension] = graph_parser
                 full_path = os.path.join(self.root_dir, relative_path)
                 print('PARSING FILE:', full_path)
                 stack_graph.parse_file(graph_parser, full_path, relative_path)
@@ -92,10 +94,11 @@ class Project(models.Model):
             item_path = os.path.join(folder_full_path, item)
             if os.path.isdir(item_path):
                 self.dry_parse_folder(item_path)
-            elif item.endswith(".py"):
+            elif DynamicParserSelector.is_supported_extension(item_path):
+                extension = DynamicParserSelector.get_extension(item_path)
                 relative_path = os.path.relpath(item_path, self.root_dir)
-                graph_parser = self.parser_map.get('python', stack_graph.init_parser('python'))
-                self.parser_map['python'] = graph_parser
+                graph_parser = self.parser_map.get(extension, stack_graph.init_parser(extension))
+                self.parser_map[extension] = graph_parser
                 full_path = os.path.join(self.root_dir, relative_path)
                 stack_graph.parse_file(graph_parser, full_path, relative_path)
 
@@ -105,7 +108,8 @@ class Project(models.Model):
       semaphore = asyncio.Semaphore(20)
       for entity in entities:
           semaphored_generate_references = semaphored_routine(semaphore, entity.generate_references)
-          tasks.append(asyncio.create_task(semaphored_generate_references(parser=self.parser_map['python'])))
+          extension = DynamicParserSelector.get_extension(entity.full_path)
+          tasks.append(asyncio.create_task(semaphored_generate_references(parser=self.parser_map[extension])))
       
       await asyncio.gather(*tasks) 
 
@@ -297,7 +301,10 @@ class Entity(models.Model):
         Generate entities for a given file path.
         """
         file_path = os.path.join(project.root_dir, relative_file_path)
-        parser = PythonParser(file_path)
+        parser = DynamicParserSelector.select_parser(file_path)
+        if not parser:
+            print(f"Parser not found for file: {file_path}")
+            return
 
         async def process_entity_type(parse_func):
             entities = await parse_func()
@@ -395,7 +402,7 @@ class Entity(models.Model):
         tasks = []
         nested_tasks = []
 
-        self_parser = PythonParser(self.full_path)
+        self_parser = DynamicParserSelector.select_parser(self.full_path)
 
         async def process_reference(from_entity: Entity, to_entity: Entity):
             # TODO: Figure out how to get the right reference type
@@ -437,7 +444,7 @@ class Entity(models.Model):
         await asyncio.gather(*nested_entity_references_tasks)
         await self.generate_nested_entity_references()
 
-        parsers: Dict[str, PythonParser] = { self.full_path: PythonParser(self.full_path) }
+        parsers: Dict[str, TreeSitterParser] = { self.full_path: DynamicParserSelector.select_parser(self.full_path) }
         self_parser = parsers[self.full_path]
         raw_references = self_parser.find_references(stack_graph_parser, self.name, self.type, self.start_line-1, self.file_path, self.project.root_dir)
 
@@ -466,7 +473,7 @@ class Entity(models.Model):
             if similar_reference_exists:
                 continue
             
-            definition_file_parser = parsers.get(definition_rel_path, PythonParser(definition_full_path))
+            definition_file_parser = parsers.get(definition_rel_path, DynamicParserSelector.select_parser(definition_full_path))
             parsers[definition_rel_path] = definition_file_parser
 
             data = {

@@ -20,32 +20,54 @@ struct Parser {
 }
 
 #[pyfunction]
-fn init_parser(language: &str) -> PyResult<Parser> {
+fn init_parser(language_str: &str) -> PyResult<Parser> {
     let stack_graph = StackGraph::new();
-    match language {
-        "python" => {
+    let manifest_dir = env!("CARGO_MANIFEST_DIR");
+
+    let (grammar, tsg_source) = match language_str {
+        "py" => {
             let grammar: tree_sitter::Language = tree_sitter_python::LANGUAGE.into();
-            let manifest_dir = env!("CARGO_MANIFEST_DIR");
             let tsg_source_file =
                 fs::read_to_string(format!("{}/custom_tsg/python.tsg", manifest_dir))
                     .expect("Error reading tsg file");
-            let tsg_source = tsg_source_file.as_str();
-            let parser = Parser {
-                stack_graph: stack_graph,
-                language: StackGraphLanguage::from_str(grammar, tsg_source)
-                    .expect("Error getting language"),
-                partials: PartialPaths::new(),
-                db: Database::new(),
-                reference_map: HashMap::new(),
-                primed: false,
-            };
-            Ok(parser)
-        }
-        _ => Err(PyErr::new::<pyo3::exceptions::PyValueError, _>(format!(
+            let tsg_source = tsg_source_file.to_string();
+            (grammar, tsg_source)
+        },
+        "js" => {
+          let grammar: tree_sitter::Language = tree_sitter_javascript::LANGUAGE.into();
+          let tsg_source = tree_sitter_stack_graphs_javascript::STACK_GRAPHS_TSG_SOURCE.to_string();
+          (grammar, tsg_source)
+        },
+        "jsx" => {
+          let grammar: tree_sitter::Language = tree_sitter_javascript::LANGUAGE.into();
+          let tsg_source = tree_sitter_stack_graphs_javascript::STACK_GRAPHS_TSG_SOURCE.to_string();
+          (grammar, tsg_source)
+        },
+        "ts" => {
+          let grammar: tree_sitter::Language = tree_sitter_typescript::LANGUAGE_TYPESCRIPT.into();
+          let tsg_source = tree_sitter_stack_graphs_typescript::STACK_GRAPHS_TSG_TS_SOURCE.to_string();;
+          (grammar, tsg_source)
+        },
+        "tsx" => {
+          let grammar: tree_sitter::Language = tree_sitter_typescript::LANGUAGE_TSX.into();
+          let tsg_source = tree_sitter_stack_graphs_typescript::STACK_GRAPHS_TSG_TSX_SOURCE.to_string();;
+          (grammar, tsg_source)
+        },
+        _ => return Err(PyErr::new::<pyo3::exceptions::PyValueError, _>(format!(
             "Language {} is not supported",
-            language
+            language_str
         ))),
-    }
+    };
+    let parser = Parser {
+      stack_graph: stack_graph,
+      language: StackGraphLanguage::from_str(grammar, tsg_source.as_str())
+          .expect("Error getting language"),
+      partials: PartialPaths::new(),
+      db: Database::new(),
+      reference_map: HashMap::new(),
+      primed: false,
+    };
+    Ok(parser)
 }
 
 #[pyfunction]
@@ -155,11 +177,20 @@ fn find_references(
     return Ok(vec![]);
 }
 
+#[pyfunction]
+fn dump_references(parser: &Parser) -> PyResult<()> {
+    for (key, value) in &parser.reference_map {
+        println!("Key: {:?}, Value: {:?}", key, value);
+    }
+    Ok(())
+}
+
 #[pymodule]
 fn stack_graph(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(init_parser, m)?)?;
     m.add_function(wrap_pyfunction!(parse_file, m)?)?;
     m.add_function(wrap_pyfunction!(prime_find_references, m)?)?;
     m.add_function(wrap_pyfunction!(find_references, m)?)?;
+    m.add_function(wrap_pyfunction!(dump_references, m)?)?;
     Ok(())
 }

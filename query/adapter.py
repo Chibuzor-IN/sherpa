@@ -6,7 +6,7 @@ from graphrag.model.relationship import Relationship as GraphRAGRelationship
 from graphrag.model.text_unit import TextUnit as GraphRAGTextUnit
 
 from indexer.models import Project, Reference
-from indexer.parser import PythonParser as Parser
+from indexer.parser.selector import DynamicParserSelector
 
 class GraphRAGAdapter:
     def generate_text_units(self, project: Project) -> list[GraphRAGTextUnit]:
@@ -14,7 +14,7 @@ class GraphRAGAdapter:
         rag_text_units = []
         parsers = {}
         for entity in project_entities:
-            parser = parsers.get(entity.full_path, Parser(entity.full_path))
+            parser = parsers.get(entity.full_path, DynamicParserSelector.select_parser(entity.full_path))
             parsers[entity.full_path] = parser
 
             text_unit = GraphRAGTextUnit.from_dict(

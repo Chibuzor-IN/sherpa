@@ -11,7 +11,8 @@ from graphrag.vector_stores.base import (
 from pgvector.django import CosineDistance # type: ignore
 
 from indexer.models import Project
-from indexer.parser import PythonParser as Parser
+from indexer.parser.base import TreeSitterParser
+from indexer.parser.selector import DynamicParserSelector
 
 class VectorStore(BaseVectorStore):
     def __init__(self, *args, **kwargs):
@@ -21,9 +22,9 @@ class VectorStore(BaseVectorStore):
         self.id_filter_list = []
         self.parsers = {}
     
-    def _get_parser_for_entity(self, entity_id: int) -> Parser:
+    def _get_parser_for_entity(self, entity_id: int) -> TreeSitterParser:
         entity = self.project.entities.get(id=entity_id)
-        parser = self.parsers.get(entity.full_path, Parser(entity.full_path))
+        parser = self.parsers.get(entity.full_path, DynamicParserSelector.select_parser(entity.full_path))
         self.parsers[entity.full_path] = parser
 
         return parser
