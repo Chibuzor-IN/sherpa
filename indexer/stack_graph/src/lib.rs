@@ -45,12 +45,12 @@ fn init_parser(language_str: &str) -> PyResult<Parser> {
         },
         "ts" => {
           let grammar: tree_sitter::Language = tree_sitter_typescript::LANGUAGE_TYPESCRIPT.into();
-          let tsg_source = tree_sitter_stack_graphs_typescript::STACK_GRAPHS_TSG_TS_SOURCE.to_string();;
+          let tsg_source = tree_sitter_stack_graphs_typescript::STACK_GRAPHS_TSG_TS_SOURCE.to_string();
           (grammar, tsg_source)
         },
         "tsx" => {
           let grammar: tree_sitter::Language = tree_sitter_typescript::LANGUAGE_TSX.into();
-          let tsg_source = tree_sitter_stack_graphs_typescript::STACK_GRAPHS_TSG_TSX_SOURCE.to_string();;
+          let tsg_source = tree_sitter_stack_graphs_typescript::STACK_GRAPHS_TSG_TSX_SOURCE.to_string();
           (grammar, tsg_source)
         },
         _ => return Err(PyErr::new::<pyo3::exceptions::PyValueError, _>(format!(
