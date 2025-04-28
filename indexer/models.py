@@ -18,7 +18,7 @@ from indexer.constants import ReferenceTypeChoices
 from indexer.llm import LLM
 from indexer.parser.base import TreeSitterParser
 from indexer.parser.selector import DynamicParserSelector
-from indexer.utils import asyncify_iter, compute_resolution_param, semaphored_routine
+from indexer.utils import asyncify_iter, compute_resolution_param, hexify_string, semaphored_routine
 
 def default_ignore_list_callable():
     return ["__pycache__", ".git", "migrations", "env"]
@@ -223,6 +223,16 @@ class UserAPIKey(models.Model):
 
     def __str__(self):
         return f"API Key for {self.user.username}"
+    
+    @staticmethod
+    def generate_key(user):
+        """
+        Generate a new API key for the user.
+        """
+        key = hashlib.sha256(os.urandom(32)).hexdigest()
+        key_hash = hexify_string(key)
+        api_key = UserAPIKey.objects.create(user=user, key_hash=key_hash)
+        return api_key, key
 
 class Entity(models.Model):
     project = models.ForeignKey(Project, on_delete=models.CASCADE, related_name="entities")

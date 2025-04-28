@@ -1,3 +1,4 @@
+import hashlib
 import math
 
 def compute_resolution_param(n: int) -> float:
@@ -42,3 +43,6 @@ def semaphored_routine(semaphore, func):
         async with semaphore:
             return await func(*args, **kwargs)
     return wrapper
+
+def hexify_string(input_string: str) -> str:
+    return hashlib.sha256(input_string.encode()).hexdigest()
