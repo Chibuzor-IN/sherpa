@@ -85,7 +85,7 @@ fn parse_file(parser: &mut Parser, absolute_file_path: &str, relative_file_path:
             &globals,
             &NoCancellation,
         )
-        .expect("Error building stack graph");
+        .expect(format!("Error building stack graph {}", absolute_file_path).as_str());
 
     let stitcher_config = StitcherConfig::default();
     ForwardPartialPathStitcher::find_minimal_partial_path_set_in_file(
