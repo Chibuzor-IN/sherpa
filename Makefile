@@ -4,7 +4,7 @@ install:
 	
 setup:
 	cp config/nginx.conf /etc/nginx/nginx.conf
-	cp config/daphne.$(env).conf /etc/supervisor/conf.d/daphne.conf
+	cp config/webserver.$(env).conf /etc/supervisor/conf.d/webserver.conf
 	supervisorctl reread
 	supervisorctl update
 	supervisorctl restart all
