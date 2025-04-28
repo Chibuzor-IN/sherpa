@@ -27,7 +27,6 @@ constantly==23.10.4
 contourpy==1.3.1
 cryptography==44.0.0
 cycler==0.12.1
-daphne==4.1.2
 deprecation==2.1.0
 devtools==0.12.2
 distro==1.9.0
@@ -127,5 +126,6 @@ typing_extensions==4.12.2
 tzdata==2025.1
 umap-learn==0.5.7
 urllib3==2.3.0
+uvicorn==0.34.2
 wrapt==1.17.2
 zope.interface==7.2
