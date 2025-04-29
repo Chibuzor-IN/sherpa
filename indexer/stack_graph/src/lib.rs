@@ -45,7 +45,10 @@ fn init_parser(language_str: &str) -> PyResult<Parser> {
         },
         "ts" => {
           let grammar: tree_sitter::Language = tree_sitter_typescript::LANGUAGE_TYPESCRIPT.into();
-          let tsg_source = tree_sitter_stack_graphs_typescript::STACK_GRAPHS_TSG_TS_SOURCE.to_string();
+          let tsg_source_file =
+                fs::read_to_string(format!("{}/custom_tsg/typescript.tsg", manifest_dir))
+                    .expect("Error reading tsg file");
+          let tsg_source = tsg_source_file.to_string();
           (grammar, tsg_source)
         },
         "tsx" => {
