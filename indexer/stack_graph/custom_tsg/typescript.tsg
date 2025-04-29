@@ -2363,8 +2363,8 @@ if none @is_async {
 
 [
   (nested_identifier object:(_)@mod)
-  (subscript_expression object:(_)@mod)
-  (member_expression object:[(subscript_expression) (member_expression) (identifier)]@mod)
+  (subscript_expression object:[(identifier) (member_expression)]@mod)
+  (member_expression object:[(member_expression) (subscript_expression) (identifier)]@mod)
 ]@nested {
   node @nested.expr_def
   node @nested.type_def
@@ -5588,7 +5588,7 @@ if none @is_acc {
 
 [
   (nested_identifier object:(_)@mod)
-  (subscript_expression object:(_)@mod)
+  (subscript_expression object:[(identifier) (member_expression)]@mod)
   (member_expression object:[(member_expression) (subscript_expression) (identifier)]@mod)
 ]@nested {
   node @nested.type_ref
