@@ -13,6 +13,7 @@ from indexer.llm import LLM
 class TreeSitterParser:
     class_query = None
     function_query = None
+    top_level_variable_query = None
 
     parser: Parser = None
 
@@ -90,6 +91,34 @@ class TreeSitterParser:
         parsed_functions = await asyncio.gather(*tasks)
 
         return parsed_functions
+    
+    async def get_top_level_variables(self):
+        # This method is supposed to return all the variables defined in the file
+        # that are not nested under any other entity
+        captures = self.top_level_variable_query.matches(self.tree.root_node)
+        variable_dicts = [capture[1] for capture in captures]
+
+        async def process_variable_data(var_data):
+            name = var_data["variable.name"][0].text.decode("utf-8")
+            start_line = var_data["variable.name"][0].start_point[0] + 1
+            end_line = var_data["variable.value"][0].end_point[0] + 1
+            variable_value = "\n".join(
+                [
+                    line.decode("utf-8")
+                    for line in self.file_lines[start_line - 1 : end_line + 1]
+                ]
+            )
+            return {
+                    "name": name,
+                    "start_line": start_line,
+                    "end_line": end_line,
+                    "definition": variable_value,
+                    "full_description": await LLM.summarise_entity(name, "variable", variable_value),
+                }
+        tasks = map(process_variable_data, variable_dicts)
+        parsed_variables = await asyncio.gather(*tasks)
+        
+        return parsed_variables
     
     @classmethod
     def find_node_by_position_and_text(cls, node, target_row: int, target_text: str, source_bytes: bytes):
