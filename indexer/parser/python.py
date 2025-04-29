@@ -31,4 +31,17 @@ class PythonParser(TreeSitterParser):
     """
     )
 
+    top_level_variable_query = PY_LANGUAGE.query(
+        """
+          (module
+            (expression_statement
+              (assignment
+                left:[
+                  (identifier) @variable.name
+                  (tuple (identifier) @variable.name)
+                ]
+                right: (_) @variable.value)))
+        """
+    )
+
     parser = Parser(PY_LANGUAGE)

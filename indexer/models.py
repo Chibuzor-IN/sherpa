@@ -332,8 +332,11 @@ class Entity(models.Model):
         async with asyncio.TaskGroup() as tg:
             func_task = tg.create_task(process_entity_type(parser.get_functions))
             class_task = tg.create_task(process_entity_type(parser.get_classes))
+            top_level_variable_task = tg.create_task(process_entity_type(parser.get_top_level_variables))
+
         function_entities = await func_task
         class_entities = await class_task
+        top_level_variable_entities = await top_level_variable_task
         print('Extracted entities in:', time.perf_counter() - start_time)
 
         functions = [Entity(
@@ -359,11 +362,25 @@ class Entity(models.Model):
             content_hash=class_data['content_hash'],
             type=Entity.Type.CLASS
         ) for class_data in class_entities]
+
+        variables = [Entity(
+            project=project,
+            name=variable['name'],
+            description=variable['full_description'],
+            description_summary=variable['description_summary'],
+            file_path=relative_file_path,
+            start_line=variable['start_line'],
+            end_line=variable['end_line'],
+            content_hash=variable['content_hash'],
+            type=Entity.Type.VARIABLE
+        ) for variable in top_level_variable_entities]
+
         print('Created entities in:', time.perf_counter() - start_time)
         
         data = []
         data.extend(functions)
         data.extend(classes)
+        data.extend(variables)
 
         Entity.objects.bulk_create(data)
 

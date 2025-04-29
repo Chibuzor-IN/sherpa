@@ -17,6 +17,72 @@ TS_LANGUAGE = Language(tstypescript.language_typescript())
 TSX_LANGUAGE = Language(tstypescript.language_tsx())
 
 class BaseJavascriptParser(TreeSitterParser):
+    class_query = JS_LANGUAGE.query(
+        """
+        (
+          (class_declaration
+            name: (identifier) @class.name
+            (class_heritage
+              (identifier)? @class.bases)? 
+            body: (class_body) @class.body
+          )
+        )
+        """
+    )
+
+    function_query = JS_LANGUAGE.query(
+        """
+        [
+          ;; Function Declarations
+          (function_declaration
+            name: (identifier) @function.name
+            parameters: (formal_parameters) @function.parameters
+            body: (statement_block) @function.body)
+
+          ;; Function Expressions (e.g., const foo = function(...) { ... })
+          (lexical_declaration
+            (variable_declarator
+              name: (identifier) @function.name
+              value: [
+                (function_expression
+                  parameters: (formal_parameters) @function.parameters
+                  body: (statement_block) @function.body)
+                (object 
+                  (method_definition
+                    name: (property_identifier) @function.name
+                    parameters: (formal_parameters) @function.parameters
+                    body: (statement_block) @function.body))
+                ]
+            ))
+
+          ;; Arrow Functions (e.g., const foo = (args) => { ... })
+          (lexical_declaration
+            (variable_declarator
+              name: (identifier) @function.name
+              value: (arrow_function
+                parameters: (formal_parameters) @function.parameters
+                body: (statement_block) @function.body)))
+        ]
+        """
+    )
+
+    top_level_variable_query = JS_LANGUAGE.query(
+        """
+        [(program
+          (variable_declaration
+            (variable_declarator
+              name: (identifier) @variable.name
+              value: (_) @variable.value)))
+
+        (program
+          (lexical_declaration
+            (variable_declarator
+              name: (identifier) @variable.name
+              value: (_) @variable.value)))
+        ]
+        """
+    )
+
     def find_references(self, stack_graph_parser: Any, entity_name: str, entity_type: str, definition_start_line_idx: int, definition_rel_path: str, project_base_path: str) -> List[Dict[str, Any]]:
         # Extract all references to the entity within the file
         references = stack_graph.find_references(stack_graph_parser, entity_name, definition_start_line_idx, definition_rel_path)
@@ -72,88 +138,9 @@ class BaseJavascriptParser(TreeSitterParser):
         
         return data
 class JavascriptParser(BaseJavascriptParser):
-    class_query = JS_LANGUAGE.query(
-        """
-        (
-          (class_declaration
-            name: (identifier) @class.name
-            (class_heritage
-              (identifier)? @class.bases)? 
-            body: (class_body) @class.body
-          )
-        )
-        """
-    )
-
-    function_query = JS_LANGUAGE.query(
-        """[
-          ;; Function Declarations
-          (function_declaration
-            name: (identifier) @function.name
-            parameters: (formal_parameters) @function.parameters
-            body: (statement_block) @function.body)
-
-          ;; Function Expressions (e.g., const foo = function(...) { ... })
-          (lexical_declaration
-            (variable_declarator
-              name: (identifier) @function.name
-              value: [
-                (function_expression
-                  parameters: (formal_parameters) @function.parameters
-                  body: (statement_block) @function.body)
-                (object 
-                  (method_definition
-                    name: (property_identifier) @function.name
-                    parameters: (formal_parameters) @function.parameters
-                    body: (statement_block) @function.body))
-                ]
-            ))
-
-          ;; Arrow Functions (e.g., const foo = (args) => { ... })
-          (lexical_declaration
-            (variable_declarator
-              name: (identifier) @function.name
-              value: (arrow_function
-                parameters: (formal_parameters) @function.parameters
-                body: (statement_block) @function.body)))
-        ]
-        """
-    )
-
     parser = Parser(JS_LANGUAGE)
 
 class TypescriptParser(BaseJavascriptParser):
-    # Note: look into if this will work for a .ts file 
-    # that doesn't actually have types and is just plain js
-    # if not, we can just merge the two parsers and do an
-    # or on the class and function queries
-    class_query = TS_LANGUAGE.query(
-        """
-        (
-          (class_declaration
-            name: (type_identifier) @class.name
-            (class_heritage
-               (extends_clause
-                  value: (identifier)? @class.bases
-               )
-            )? 
-            body: (class_body) @class.body
-          )
-        )
-        """
-    )
-
-    function_query = TS_LANGUAGE.query(
-        """
-        (
-          (function_declaration
-            name: (identifier) @function.name
-            parameters: (formal_parameters) @function.parameters
-            body: (statement_block) @function.body
-          )
-        )
-        """
-    )
     parser = Parser(TS_LANGUAGE)
 
 class JSXParser(JavascriptParser):
