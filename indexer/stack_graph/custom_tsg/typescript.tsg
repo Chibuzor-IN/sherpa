@@ -2338,6 +2338,7 @@ if none @is_async {
   (nested_identifier                        property:(_)@name)
   ; _._.X
   (member_expression                        property:(_)@name)
+  (subscript_expression                     object:(identifier)@name)
 ] {
   node @name.expr_def
   node expr_def_typeof
@@ -2362,7 +2363,8 @@ if none @is_async {
 
 [
   (nested_identifier object:(_)@mod)
-  (member_expression object:[(member_expression) (identifier)]@mod)
+  (subscript_expression object:(_)@mod)
+  (member_expression object:[(subscript_expression) (member_expression) (identifier)]@mod)
 ]@nested {
   node @nested.expr_def
   node @nested.type_def
@@ -5573,6 +5575,7 @@ if none @is_acc {
   (nested_identifier property:(_)@name)
   ; _._.X
   (member_expression property:(_)@name)
+  (subscript_expression object:(identifier)@name)
 ] {
   node @name.type_ref
   attr (@name.type_ref) node_reference = @name
@@ -5585,7 +5588,8 @@ if none @is_acc {
 
 [
   (nested_identifier object:(_)@mod)
-  (member_expression object:[(member_expression) (identifier)]@mod)
+  (subscript_expression object:(_)@mod)
+  (member_expression object:[(member_expression) (subscript_expression) (identifier)]@mod)
 ]@nested {
   node @nested.type_ref
   edge @mod.type_ref -> @nested.type_ref
