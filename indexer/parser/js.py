@@ -86,14 +86,37 @@ class JavascriptParser(BaseJavascriptParser):
     )
 
     function_query = JS_LANGUAGE.query(
-        """
-        (
+        """[
+          ;; Function Declarations
           (function_declaration
             name: (identifier) @function.name
             parameters: (formal_parameters) @function.parameters
-            body: (statement_block) @function.body
-          )
-        )
+            body: (statement_block) @function.body)
+
+          ;; Function Expressions (e.g., const foo = function(...) { ... })
+          (lexical_declaration
+            (variable_declarator
+              name: (identifier) @function.name
+              value: [
+                (function_expression
+                  parameters: (formal_parameters) @function.parameters
+                  body: (statement_block) @function.body)
+                (object 
+                  (method_definition
+                    name: (property_identifier) @function.name
+                    parameters: (formal_parameters) @function.parameters
+                    body: (statement_block) @function.body))
+                ]
+            ))
+
+          ;; Arrow Functions (e.g., const foo = (args) => { ... })
+          (lexical_declaration
+            (variable_declarator
+              name: (identifier) @function.name
+              value: (arrow_function
+                parameters: (formal_parameters) @function.parameters
+                body: (statement_block) @function.body)))
+        ]
         """
     )
 
