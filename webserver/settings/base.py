@@ -129,3 +129,5 @@ EMBEDDING_VECTOR_MODEL = 'text-embedding-3-large'
 
 # TODO: Figure out how to get vector store working without this
 os.environ["DJANGO_ALLOW_ASYNC_UNSAFE"] = "true"
+
+DEFAULT_BACKGROUND_TASK_QUEUE = 'default'
