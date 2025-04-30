@@ -6,11 +6,11 @@ import leidenalg as la
 import os
 import stack_graph
 
-from typing import Dict, List, cast
+from typing import Dict, List, Optional, cast
 
 from django.conf import settings
 from django.db import models
-from django.db.models import Q, OuterRef, Exists
+from django.db.models import Q, OuterRef, Exists, QuerySet
 
 from pgvector.django import VectorField # type: ignore
 
@@ -140,7 +140,41 @@ class Project(models.Model):
             'index_to_entity_id_map': index_to_entity_id_map
         }
 
-    async def rollup_graph(self, level: int) -> bool:
+    async def parse_partition(self, entity_ids: List[int], level: int, community_name_override: Optional['str']=None) -> 'Entity':
+          partition_entities = Entity.objects.filter(id__in=entity_ids)
+          partition_references = Reference.objects.filter(from_entity__in=entity_ids, to_entity__in=entity_ids).distinct()
+          reference_summaries_map = {}
+          for reference in partition_references:
+              if reference.from_entity_id not in reference_summaries_map:
+                  reference_summaries_map[reference.from_entity_id] = []
+              reference_summaries_map[reference.from_entity_id].append(reference.description)
+
+          # We want to generate a text description for the community
+          # by concatenating the descriptions of the entities in the community and 
+          # the references between them.
+          # We then summarise the text description using the LLM and also name the community
+          # using the LLM
+          description = ""
+          for entity in partition_entities:
+              description += entity.summary
+              if entity.id in reference_summaries_map:
+                  description += "\nReferences:" + "\n".join(reference_summaries_map[entity.id])
+              description += "\n\n"
+
+          community_name, community_description = await LLM.summarise_community(description, is_higher_level=level > 0)
+          new_level = level + 1
+          community, _ = Entity.objects.get_or_create(
+              project=self,
+              name=community_name_override or community_name,
+              description=community_description,
+              description_summary=await LLM.summarise_entity_description(community_description),
+              level=new_level,
+              type=Entity.Type.HIGHER_LEVEL_ENTITY
+          )
+          community.child_entities.set(partition_entities)
+          return community
+    
+    async def partition_wise_rollup(self, level: int) -> bool:
         # To rollup a graph, we need to detect communities in the graph
         # and then create a new entity for each community
         # by combining the entities in the community
@@ -148,51 +182,17 @@ class Project(models.Model):
         level_data = self.level_to_graph(level)
         level_graph = level_data['graph']
         index_to_entity_id_map = level_data['index_to_entity_id_map']
-        new_level = level + 1
 
         node_count = level_graph.vcount()
         
         partitions = la.find_partition(level_graph, la.RBConfigurationVertexPartition, resolution_parameter=compute_resolution_param(node_count), weights="weight")
         if not partitions or len(partitions) == node_count:
             return False
-        
-        async def parse_partition(partition) -> Entity:
-            entity_ids = [index_to_entity_id_map[index] for index in partition]
-            partition_entities = Entity.objects.filter(id__in=entity_ids)
-            partition_references = Reference.objects.filter(from_entity__in=entity_ids, to_entity__in=entity_ids).distinct()
-            reference_summaries_map = {}
-            for reference in partition_references:
-                if reference.from_entity_id not in reference_summaries_map:
-                    reference_summaries_map[reference.from_entity_id] = []
-                reference_summaries_map[reference.from_entity_id].append(reference.description)
-
-            # We want to generate a text description for the community
-            # by concatenating the descriptions of the entities in the community and 
-            # the references between them.
-            # We then summarise the text description using the LLM and also name the community
-            # using the LLM
-            description = ""
-            for entity in partition_entities:
-                description += entity.summary
-                if entity.id in reference_summaries_map:
-                    description += "\nReferences:" + "\n".join(reference_summaries_map[entity.id])
-                description += "\n\n"
-
-            community_name, community_description = await LLM.summarise_community(description, is_higher_level=level > 0)
-            community, _ = Entity.objects.get_or_create(
-                project=self,
-                name=community_name,
-                description=community_description,
-                description_summary=await LLM.summarise_entity_description(community_description),
-                level=new_level,
-                type=Entity.Type.HIGHER_LEVEL_ENTITY
-            )
-            community.child_entities.set(partition_entities)
-            return community
-            
+          
         partition_tasks = []
         for partition in partitions:
-            partition_tasks.append(asyncio.create_task(parse_partition(partition)))
+            entity_ids = [index_to_entity_id_map[index] for index in partition]
+            partition_tasks.append(asyncio.create_task(self.parse_partition(entity_ids, level)))
         
         created_communities = cast(list[Entity], await asyncio.gather(*partition_tasks))
 
@@ -203,6 +203,46 @@ class Project(models.Model):
         await asyncio.gather(*tasks)
 
         return True
+    
+    async def nesting_wise_rollup(self) -> bool:
+      # Here, we want to rollup the base level entities into higher level entities
+      # and this will be based on the nesting of the entities i.e
+      # - classes/methods/variables etc inside classes/functions get collapsed into the containing entity
+      # - top level variables get grouped together based on the file they are in and named semantically based on the variables
+      all_file_paths = Entity.objects.filter(project=self, level=0).values_list('file_path', flat=True).distinct()
+
+      semaphore = asyncio.Semaphore(40)
+      semaphored_parse_partition = semaphored_routine(semaphore, self.parse_partition)
+      all_tasks = []
+      for file_path in all_file_paths:
+          top_level_file_entities = Entity.get_top_level_entities_in_file(self, file_path)
+          variable_entities = top_level_file_entities.filter(type=Entity.Type.VARIABLE)
+          other_entities = top_level_file_entities.exclude(type=Entity.Type.VARIABLE)
+
+          if variable_entities.exists():
+              variable_entity_ids = list(variable_entities.values_list('id', flat=True))
+              all_tasks.append(asyncio.create_task(semaphored_parse_partition(variable_entity_ids, 0)))
+          
+          for parent_entity in other_entities:
+              child_entities = parent_entity.top_level_nested_entities
+              entitiy_ids = [parent_entity.id] + list(child_entities.values_list('id', flat=True))
+              all_tasks.append(asyncio.create_task(semaphored_parse_partition(entitiy_ids, 0)))
+
+      created_communities = cast(list[Entity], await asyncio.gather(*all_tasks))
+      reference_tasks = []
+      for community in created_communities:
+          semaphored_generate_references = semaphored_routine(semaphore, community.generate_references)
+          reference_tasks.append(asyncio.create_task(semaphored_generate_references()))
+      
+      await asyncio.gather(*reference_tasks)
+
+      return True
+
+    async def rollup_graph(self, level: int) -> bool:
+        if level == 0:
+            return await self.nesting_wise_rollup()
+        
+        return await self.partition_wise_rollup(level)
     
     def __str__(self):
         return self.name
@@ -305,6 +345,26 @@ class Entity(models.Model):
 
         return top_level_nested_entities
     
+    @staticmethod
+    def get_top_level_entities_in_file(project: Project, file_path: str) -> QuerySet['Entity']:
+        file_entities = Entity.objects.filter(
+            project=project,
+            file_path=file_path
+        )
+
+        nested_subquery = file_entities.filter(
+            start_line__lt=OuterRef('start_line'),
+            end_line__gt=OuterRef('end_line'),
+        )
+
+        top_level_entities_in_file = file_entities.annotate(
+            is_nested=Exists(nested_subquery)
+        ).filter(
+            is_nested=False
+        ).order_by("start_line")
+
+        return top_level_entities_in_file
+
     @staticmethod
     async def generate_entities_at_file_path(project, relative_file_path):
         """
