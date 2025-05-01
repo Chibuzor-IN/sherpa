@@ -76,7 +76,6 @@ class Project(models.Model):
                 graph_parser = self.parser_map.get(extension, stack_graph.init_parser(extension))
                 self.parser_map[extension] = graph_parser
                 full_path = os.path.join(self.root_dir, relative_path)
-                print('PARSING FILE:', full_path)
                 stack_graph.parse_file(graph_parser, full_path, relative_path)
                 semaphored_generate_entities_function = semaphored_routine(active_semaphore, Entity.generate_entities_at_file_path)
                 tasks.append(asyncio.create_task(semaphored_generate_entities_function(self, relative_path)))
@@ -388,7 +387,6 @@ class Entity(models.Model):
             return await asyncio.gather(*tasks)
         
         start_time = time.perf_counter()
-        print(f"Parsing {file_path}")
         async with asyncio.TaskGroup() as tg:
             func_task = tg.create_task(process_entity_type(parser.get_functions))
             class_task = tg.create_task(process_entity_type(parser.get_classes))
@@ -397,7 +395,6 @@ class Entity(models.Model):
         function_entities = await func_task
         class_entities = await class_task
         top_level_variable_entities = await top_level_variable_task
-        print('Extracted entities in:', time.perf_counter() - start_time)
 
         functions = [Entity(
             project=project,
@@ -434,8 +431,6 @@ class Entity(models.Model):
             content_hash=variable['content_hash'],
             type=Entity.Type.VARIABLE
         ) for variable in top_level_variable_entities]
-
-        print('Created entities in:', time.perf_counter() - start_time)
         
         data = []
         data.extend(functions)
@@ -573,7 +568,6 @@ class Entity(models.Model):
                 "referenced_entity_summary": self.description_summary,
                 "reference_type": reference_type,
             }
-            print('PROCESSING REFERENCE : ', data)
             tasks.append(asyncio.create_task(process_reference(referencing_entity, self, reference_type, data)))
         
         results = await asyncio.gather(*tasks)
