@@ -390,10 +390,12 @@ class Entity(models.Model):
             func_task = tg.create_task(process_entity_type(parser.get_functions))
             class_task = tg.create_task(process_entity_type(parser.get_classes))
             top_level_variable_task = tg.create_task(process_entity_type(parser.get_top_level_variables))
+            interface_task = tg.create_task(process_entity_type(parser.get_interfaces))
 
         function_entities = await func_task
         class_entities = await class_task
         top_level_variable_entities = await top_level_variable_task
+        interface_entities = await interface_task
 
         functions = [Entity(
             project=project,
@@ -430,11 +432,24 @@ class Entity(models.Model):
             content_hash=variable['content_hash'],
             type=Entity.Type.VARIABLE
         ) for variable in top_level_variable_entities]
+
+        interfaces = [Entity(
+            project=project,
+            name=interface['name'],
+            description=interface['full_description'],
+            description_summary=interface['description_summary'],
+            file_path=relative_file_path,
+            start_line=interface['start_line'],
+            end_line=interface['end_line'],
+            content_hash=interface['content_hash'],
+            type=Entity.Type.INTERFACE
+        ) for interface in interface_entities]
         
         data = []
         data.extend(functions)
         data.extend(classes)
         data.extend(variables)
+        data.extend(interfaces)
 
         Entity.objects.bulk_create(data)
 

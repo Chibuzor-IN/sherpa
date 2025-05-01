@@ -85,6 +85,7 @@ class BaseJavascriptParser(TreeSitterParser):
 
     def find_references(self, stack_graph_parser: Any, entity_name: str, entity_type: str, definition_start_line_idx: int, definition_rel_path: str, project_base_path: str) -> List[Dict[str, Any]]:
         # Extract all references to the entity within the file
+        # This method is expected to work for both JavaScript and TypeScript
         references = stack_graph.find_references(stack_graph_parser, entity_name, definition_start_line_idx, definition_rel_path)
         data = []
         parsers: Dict[str, TreeSitterParser] = {}
@@ -119,11 +120,15 @@ class BaseJavascriptParser(TreeSitterParser):
                     case "extends_clause":
                         if entity_type == "class":
                             reference_type = ReferenceTypeChoices.CLASS_INHERITANCE
+                    case "extends_type_clause":
+                        if entity_type == "interface":
+                            reference_type = ReferenceTypeChoices.TYPE_EXTENSION
                 
                 # Terminal nodes to determine the definition line number
                 # JavaScript-specific definition patterns
                 if node.type in ["class_declaration", "function_declaration", "method_definition", 
-                                "arrow_function", "function_expression", "lexical_declaration"]:
+                                "arrow_function", "function_expression", "lexical_declaration", 
+                                "interface_declaration"]:
                     definition_line_number = node.start_point[0] + 1
                     break
 
@@ -197,6 +202,11 @@ class BaseTypescriptParser(BaseJavascriptParser):
         ]
     """
     
+    interface_query_str = """
+        (interface_declaration
+          name: (type_identifier) @interface.name
+          body: (interface_body) @interface.body)
+    """
     
 class JavascriptParser(BaseJavascriptParser):
     parser = Parser(JS_LANGUAGE)
@@ -207,6 +217,7 @@ class TypescriptParser(BaseTypescriptParser):
     class_query = TS_LANGUAGE.query(BaseTypescriptParser.class_query_str)
     function_query = TS_LANGUAGE.query(BaseTypescriptParser.function_query_str)
     top_level_variable_query = TS_LANGUAGE.query(BaseTypescriptParser.top_level_variable_query_str)
+    interface_query = TS_LANGUAGE.query(BaseTypescriptParser.interface_query_str)
 
 class JSXParser(JavascriptParser):
   pass
@@ -216,3 +227,4 @@ class TSXParser(TypescriptParser):
     class_query = TSX_LANGUAGE.query(BaseTypescriptParser.class_query_str)
     function_query = TSX_LANGUAGE.query(BaseTypescriptParser.function_query_str)
     top_level_variable_query = TSX_LANGUAGE.query(BaseTypescriptParser.top_level_variable_query_str)
+    interface_query = TSX_LANGUAGE.query(BaseTypescriptParser.interface_query_str)

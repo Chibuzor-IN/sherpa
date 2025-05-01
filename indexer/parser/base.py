@@ -14,6 +14,7 @@ class TreeSitterParser:
     class_query = None
     function_query = None
     top_level_variable_query = None
+    interface_query = None
 
     parser: Parser = None
 
@@ -120,6 +121,38 @@ class TreeSitterParser:
         
         return parsed_variables
     
+    async def get_interfaces(self):
+        # TODO: Abstract the get_* methods into a single method
+        # and have some way to register the getters for each entity type
+        # And consider separating the CST parsing from the node summarisation
+        if not self.interface_query:
+            return []
+        
+        captures = self.interface_query.matches(self.tree.root_node)
+        interface_dicts = [capture[1] for capture in captures]
+
+        async def process_interface_data(interface_data):
+            name = interface_data["interface.name"][0].text.decode("utf-8")
+            start_line = interface_data["interface.name"][0].start_point[0] + 1
+            end_line = interface_data["interface.body"][0].end_point[0] + 1
+            interface_body = "\n".join(
+                [
+                    line.decode("utf-8")
+                    for line in self.file_lines[start_line - 1 : end_line + 1]
+                ]
+            )
+            return {
+                    "name": name,
+                    "start_line": start_line,
+                    "end_line": end_line,
+                    "definition": interface_body,
+                    "full_description": await LLM.summarise_entity(name, "interface", interface_body),
+                }
+        
+        tasks = map(process_interface_data, interface_dicts)
+        parsed_interfaces = await asyncio.gather(*tasks)
+        return parsed_interfaces
+
     @classmethod
     def find_node_by_position_and_text(cls, node, target_row: int, target_text: str, source_bytes: bytes):
         """
