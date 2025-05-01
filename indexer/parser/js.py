@@ -17,8 +17,7 @@ TS_LANGUAGE = Language(tstypescript.language_typescript())
 TSX_LANGUAGE = Language(tstypescript.language_tsx())
 
 class BaseJavascriptParser(TreeSitterParser):
-    class_query = JS_LANGUAGE.query(
-        """
+    class_query_str = """
         (
           (class_declaration
             name: (identifier) @class.name
@@ -27,11 +26,9 @@ class BaseJavascriptParser(TreeSitterParser):
             body: (class_body) @class.body
           )
         )
-        """
-    )
+    """
 
-    function_query = JS_LANGUAGE.query(
-        """
+    function_query_str =  """
         [
           ;; Function Declarations
           (function_declaration
@@ -63,11 +60,9 @@ class BaseJavascriptParser(TreeSitterParser):
                 parameters: (formal_parameters) @function.parameters
                 body: (statement_block) @function.body)))
         ]
-        """
-    )
+    """
 
-    top_level_variable_query = JS_LANGUAGE.query(
-        """
+    top_level_variable_query_str = """
         [(program
           (variable_declaration
             (variable_declarator
@@ -80,8 +75,13 @@ class BaseJavascriptParser(TreeSitterParser):
               name: (identifier) @variable.name
               value: (_) @variable.value)))
         ]
-        """
-    )
+    """
+    
+    class_query = JS_LANGUAGE.query(class_query_str)
+
+    function_query = JS_LANGUAGE.query(function_query_str)
+
+    top_level_variable_query = JS_LANGUAGE.query(top_level_variable_query_str)
 
     def find_references(self, stack_graph_parser: Any, entity_name: str, entity_type: str, definition_start_line_idx: int, definition_rel_path: str, project_base_path: str) -> List[Dict[str, Any]]:
         # Extract all references to the entity within the file
@@ -137,14 +137,82 @@ class BaseJavascriptParser(TreeSitterParser):
                 })
         
         return data
+    
+class BaseTypescriptParser(BaseJavascriptParser):
+    class_query_str = """
+        (
+          (class_declaration
+            name: (type_identifier) @class.name
+            (class_heritage
+              (_) @class.bases)?
+            body: (class_body) @class.body)
+        )
+    """
+
+    function_query_str =  """
+        [
+          ;; Function Declarations
+          (function_declaration
+            name: (identifier) @function.name
+            parameters: (formal_parameters) @function.parameters
+            body: (statement_block) @function.body)
+
+          ;; Function Expressions
+          (lexical_declaration
+            (variable_declarator
+              name: (identifier) @function.name
+              value: [
+                (function_expression
+                  parameters: (formal_parameters) @function.parameters
+                  body: (statement_block) @function.body)
+                (object
+                  (method_definition
+                    name: (_) @function.name
+                    parameters: (formal_parameters) @function.parameters
+                    body: (statement_block) @function.body))
+              ]))
+
+          ;; Arrow Functions
+          (lexical_declaration
+            (variable_declarator
+              name: (identifier) @function.name
+              value: (arrow_function
+                parameters: (formal_parameters) @function.parameters
+                body: (_) @function.body)))
+        ]
+    """
+
+    top_level_variable_query_str = """
+        [(program
+          (variable_declaration
+            (variable_declarator
+              name: (identifier) @variable.name
+              value: (_) @variable.value)))
+
+        (program
+          (lexical_declaration
+            (variable_declarator
+              name: (identifier) @variable.name
+              value: (_) @variable.value)))
+        ]
+    """
+    
+    
 class JavascriptParser(BaseJavascriptParser):
     parser = Parser(JS_LANGUAGE)
 
-class TypescriptParser(BaseJavascriptParser):
+class TypescriptParser(BaseTypescriptParser):
     parser = Parser(TS_LANGUAGE)
+
+    class_query = TS_LANGUAGE.query(BaseTypescriptParser.class_query_str)
+    function_query = TS_LANGUAGE.query(BaseTypescriptParser.function_query_str)
+    top_level_variable_query = TS_LANGUAGE.query(BaseTypescriptParser.top_level_variable_query_str)
 
 class JSXParser(JavascriptParser):
   pass
 
 class TSXParser(TypescriptParser):
     parser = Parser(TSX_LANGUAGE)
+    class_query = TSX_LANGUAGE.query(BaseTypescriptParser.class_query_str)
+    function_query = TSX_LANGUAGE.query(BaseTypescriptParser.function_query_str)
+    top_level_variable_query = TSX_LANGUAGE.query(BaseTypescriptParser.top_level_variable_query_str)
