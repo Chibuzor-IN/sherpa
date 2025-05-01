@@ -301,7 +301,6 @@ class Entity(models.Model):
         CLASS = "class"
         VARIABLE = "variable"
         INTERFACE = "interface"
-        TYPE = "type"
         HIGHER_LEVEL_ENTITY = "higher_level_entity"
 
     type = models.CharField(max_length=20, choices=Type.choices)
