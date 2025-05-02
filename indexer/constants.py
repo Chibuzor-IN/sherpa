@@ -9,3 +9,7 @@ class ReferenceTypeChoices(models.TextChoices):
     METACLASS_REFERENCE = 'metaclass_reference'
     CLASS_INHERITANCE = 'class_inheritance'
     ENTITY_REFERENCE = 'entity_reference'
+
+    # Type references
+    TYPE_EXTENSION = 'type_extension'
+    
