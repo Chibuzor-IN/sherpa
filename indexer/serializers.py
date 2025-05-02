@@ -14,7 +14,7 @@ class EntitySerializer(aserializers.ModelSerializer):
 
     class Meta:
         model = Entity
-        fields = ['id', 'name', 'type', 'level', 'description', 'references']
+        fields = ['id', 'name', 'type', 'level', 'description', 'references', 'child_entities']
 
     def get_references(self, instance: Entity):
         references = Reference.objects.filter(from_entity=instance)
