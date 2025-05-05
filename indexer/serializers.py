@@ -11,14 +11,23 @@ class ReferenceSerializer(aserializers.ModelSerializer):
 class EntitySerializer(aserializers.ModelSerializer):
     
     references = serializers.SerializerMethodField()
+    parent_entity = serializers.SerializerMethodField()
 
     class Meta:
         model = Entity
-        fields = ['id', 'name', 'type', 'level', 'description', 'references', 'child_entities']
+        fields = ['id', 'name', 'type', 'level', 'description', 'references', 'child_entities', 'parent_entity']
 
     def get_references(self, instance: Entity):
         references = Reference.objects.filter(from_entity=instance)
         return ReferenceSerializer(references, many=True).data
+
+    def get_parent_entity(self, instance: Entity) -> int | None:
+        parent_entity = instance.parent_entities.all().first()
+        if parent_entity:
+            return parent_entity.pk
+        
+        return None
+    
 
 class ProjectSerializer(aserializers.ModelSerializer):
     entities = EntitySerializer(many=True, read_only=True)
