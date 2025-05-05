@@ -291,6 +291,7 @@ class Entity(models.Model):
     content_hash = models.CharField(max_length=64, null=True)
     
     # Higher order entity properties
+    # Consider switching to modelling this as a parent_entity relationship
     child_entities = models.ManyToManyField('self', symmetrical=False, related_name='parent_entities')
 
     class Meta:
