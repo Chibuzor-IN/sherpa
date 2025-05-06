@@ -139,7 +139,7 @@ class Project(models.Model):
             'index_to_entity_id_map': index_to_entity_id_map
         }
 
-    async def parse_partition(self, entity_ids: List[int], level: int, community_name_override: Optional['str']=None) -> 'Entity':
+    async def parse_partition(self, entity_ids: List[int], level: int, community_name_override: Optional['str']=None, child_entities_override: Optional[QuerySet['Entity']]=None) -> 'Entity':
           partition_entities = Entity.objects.filter(id__in=entity_ids)
           partition_references = Reference.objects.filter(from_entity__in=entity_ids, to_entity__in=entity_ids).distinct()
           reference_summaries_map = {}
@@ -170,7 +170,8 @@ class Project(models.Model):
               level=new_level,
               type=Entity.Type.HIGHER_LEVEL_ENTITY
           )
-          community.child_entities.set(partition_entities)
+          child_entities = child_entities_override or partition_entities
+          community.child_entities.set(child_entities)
           return community
     
     async def partition_wise_rollup(self, level: int) -> bool:
@@ -223,9 +224,11 @@ class Project(models.Model):
               all_tasks.append(asyncio.create_task(semaphored_parse_partition(variable_entity_ids, 0)))
           
           for parent_entity in other_entities:
-              child_entities = parent_entity.top_level_nested_entities
-              entitiy_ids = [parent_entity.id] + list(child_entities.values_list('id', flat=True))
-              all_tasks.append(asyncio.create_task(semaphored_parse_partition(entitiy_ids, 0)))
+              all_children = parent_entity.all_nested_entities
+              top_level_children = parent_entity.top_level_nested_entities
+              entitiy_ids = [parent_entity.id] + list(top_level_children.values_list('id', flat=True))
+              community_entity_ids = [parent_entity.id] + list(all_children.values_list('id', flat=True))
+              all_tasks.append(asyncio.create_task(semaphored_parse_partition(entitiy_ids, 0, child_entities_override=community_entity_ids)))
 
       created_communities = cast(list[Entity], await asyncio.gather(*all_tasks))
       reference_tasks = []
@@ -321,12 +324,21 @@ class Entity(models.Model):
         return os.path.join(self.project.root_dir, self.file_path)
     
     @property
+    def all_nested_entities(self):
+        return Entity.objects.filter(
+            project=self.project,
+            file_path=self.file_path,
+            start_line__gt=self.start_line,
+            end_line__lte=self.end_line,
+        ).order_by("start_line")
+    
+    @property
     def top_level_nested_entities(self):
         nested_subquery = Entity.objects.filter(
             project=self.project,
             file_path=self.file_path,
             start_line__lt=OuterRef('start_line'),
-            end_line__gt=OuterRef('end_line'),
+            end_line__gte=OuterRef('end_line'),
             start_line__gt=self.start_line,
             end_line__lte=self.end_line,
         )
@@ -353,7 +365,7 @@ class Entity(models.Model):
 
         nested_subquery = file_entities.filter(
             start_line__lt=OuterRef('start_line'),
-            end_line__gt=OuterRef('end_line'),
+            end_line__gte=OuterRef('end_line'),
         )
 
         top_level_entities_in_file = file_entities.annotate(
