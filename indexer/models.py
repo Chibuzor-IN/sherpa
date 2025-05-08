@@ -470,6 +470,9 @@ class Entity(models.Model):
         # TODO: Optimize this method
         assert self.type == Entity.Type.HIGHER_LEVEL_ENTITY
         other_entities = Entity.objects.filter(project=self.project, level=self.level).exclude(id=self.id)
+        references_out = Reference.objects.filter(from_entity__in=self.child_entities.all())
+        entities_referenced = references_out.values_list('to_entity', flat=True).distinct()
+        other_entities_with_references = other_entities.filter(child_entities__in=entities_referenced)
 
         async def process_reference(other_entity, reference_list):
             serialized_reference_list = [
@@ -487,7 +490,7 @@ class Entity(models.Model):
             return (other_entity, summarised_reference, sum([reference.weight for reference in reference_list]))
 
         tasks = []
-        for other_entity in other_entities:
+        for other_entity in other_entities_with_references:
             reference_list = Reference.objects.filter(from_entity__in=self.child_entities.all(), to_entity__in=other_entity.child_entities.all())
             if not reference_list:
                 continue
