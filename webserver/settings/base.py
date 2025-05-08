@@ -10,6 +10,7 @@ For the full list of settings and their values, see
 https://docs.djangoproject.com/en/5.1/ref/settings/
 """
 import os
+import sentry_sdk
 
 from pathlib import Path
 
@@ -27,6 +28,13 @@ SECRET_KEY = os.environ['SHERPA_SECRET_KEY']
 DEBUG = False
 
 ALLOWED_HOSTS = []
+
+sentry_sdk.init(
+    dsn="https://f5dba168e379eb3e9f279d54025fae40@o4509289976496128.ingest.us.sentry.io/4509289977806848",
+    # Add data like request headers and IP for users,
+    # see https://docs.sentry.io/platforms/python/data-management/data-collected/ for more info
+    send_default_pii=True,
+)
 
 
 # Application definition
