@@ -211,7 +211,7 @@ class Project(models.Model):
       # - top level variables get grouped together based on the file they are in and named semantically based on the variables
       all_file_paths = Entity.objects.filter(project=self, level=0).values_list('file_path', flat=True).distinct()
 
-      semaphore = asyncio.Semaphore(40)
+      semaphore = asyncio.Semaphore(80)
       semaphored_parse_partition = semaphored_routine(semaphore, self.parse_partition)
       all_tasks = []
       for file_path in all_file_paths:
@@ -609,7 +609,7 @@ class Entity(models.Model):
     @classmethod
     async def batch_set_embedding_vectors(cls, entity_ids: List[int]) -> None:
         # TODO: Optimize this method
-        batch_size = 600
+        batch_size = 300
         entities = Entity.objects.filter(id__in=entity_ids).exclude(Q(description='') | Q(description_summary='') | Q(description_summary=None))
         async for i in asyncify_iter(range(0, len(entities), batch_size)):
             batch = entities[i:i+batch_size]
@@ -659,7 +659,7 @@ class Reference(models.Model):
 
     @classmethod
     async def batch_set_embedding_vectors(cls, reference_ids: List[int]) -> None:
-        batch_size = 600
+        batch_size = 300
         references = Reference.objects.filter(id__in=reference_ids)
         for i in range(0, len(references), batch_size):
             batch = references[i:i+batch_size]
