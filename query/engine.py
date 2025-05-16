@@ -17,10 +17,11 @@ from graphrag.query.structured_search.local_search.search import LocalSearch
 from graphrag.query.structured_search.drift_search.search import DRIFTSearch
 from graphrag.config.models.drift_search_config import DRIFTSearchConfig
 
-
 from indexer.models import Project
 from query.adapter import GraphRAGAdapter
 from query.vector_store import VectorStore
+
+from typing import Any
 
 class QueryEngine:
     def __init__(self, project_id: int):
@@ -76,11 +77,11 @@ class QueryEngine:
         self.local_search = LocalSearch(llm=self.llm, context_builder=self.local_context_builder)
         self.drift_search = DRIFTSearch(llm=self.llm, context_builder=self.drift_context_builder)
 
-    async def aquery(self, query: str, method='simple') -> str:
+    async def aquery(self, query: str, method='simple', conversation_history: Any=None) -> str:
         if method == 'simple':
-            data = await self.local_search.asearch(query)
+            data = await self.local_search.asearch(query, conversation_history)
         else:
-            data = await self.drift_search.asearch(query)
+            data = await self.drift_search.asearch(query, conversation_history)
         return data.response
 
     def query(self, query: str):

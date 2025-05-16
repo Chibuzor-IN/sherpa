@@ -398,7 +398,6 @@ class Entity(models.Model):
             tasks = [asyncio.create_task(parse_entity(entity)) for entity in entities]
             return await asyncio.gather(*tasks)
         
-        start_time = time.perf_counter()
         async with asyncio.TaskGroup() as tg:
             func_task = tg.create_task(process_entity_type(parser.get_functions))
             class_task = tg.create_task(process_entity_type(parser.get_classes))
@@ -670,3 +669,43 @@ class Reference(models.Model):
             for reference, embedding in zip(batch, embeddings):
                 reference.description_embedding = embedding
                 reference.save()
+
+class Conversation(models.Model):
+    project_visibility = models.ForeignKey(ProjectVisibility, on_delete=models.CASCADE, related_name="conversations")
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    @property
+    def recent_turns(self):
+        return self.turns.order_by("created_at")[:5]
+    
+    @property
+    def serialized_recent_turns(self):
+        return [
+            {
+                "role": turn.role,
+                "content": turn.content,
+            }
+            for turn in self.recent_turns
+        ]
+
+    def add_turn(self, role: 'ConversationTurn.ConversationRole', content: str):
+        """
+        Add a new turn to the conversation.
+        """
+        turn = ConversationTurn(conversation=self, role=role, content=content)
+        turn.save()
+        return turn
+
+class ConversationTurn(models.Model):
+    class ConversationRole(models.TextChoices):
+        USER = "user"
+        ASSISTANT = "assistant"
+
+    conversation = models.ForeignKey(Conversation, on_delete=models.CASCADE, related_name="turns")
+    role = models.CharField(max_length=255, choices=ConversationRole.choices)
+    content = models.TextField()
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    def __str__(self):
+        return f"{self.role}: {self.content}"
+  

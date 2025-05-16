@@ -9,10 +9,12 @@ from rest_framework.views import APIView
 from rest_framework.permissions import IsAuthenticated
 
 from indexer.authentication import APIKeyAuthentication
-from indexer.models import Project
+from indexer.models import Conversation, Project
 from indexer.serializers import MinimalProjectSerializer, ProjectSerializer
 
 from query.engine import QueryEngine
+
+from graphrag.query.context_builder.conversation_history import ConversationHistory
 
 class AuthView(APIView):
     authentication_classes = [APIKeyAuthentication]
@@ -57,12 +59,33 @@ class ProjectViewset(aviewsets.ModelViewSet):
         pass
     
     @decorators.action(detail=True, methods=['post'])
+    def start_new_conversation(self, request, *args, **kwargs):
+        project = cast(Project, self.get_object())
+        signed_in_user = self.request.user 
+        project_visibility = project.visibilities.get(user=signed_in_user)
+        conversation = Conversation.objects.create(project_visibility=project_visibility)
+        return Response({'conversation_id': conversation.id})
+    
+    @decorators.action(detail=True, methods=['post'])
     async def query(self, request, *args, **kwargs):
         project = cast(Project, self.get_object())
+        signed_in_user = self.request.user 
+        project_visibility = project.visibilities.get(user=signed_in_user)
+        conversation = Conversation.objects.filter(project_visibility=project_visibility)
+        if conversation:
+            conversation = conversation.latest('created_at')
+        else:
+            conversation = Conversation.objects.create(project_visibility=project_visibility)
+        serialized_history = conversation.serialized_recent_turns
+        conversation_history = ConversationHistory.from_list(serialized_history)
+
         query = request.data.get('query')
         mode = request.data.get('mode', 'simple')
+        assert mode == 'simple', "Only simple mode is supported for now"
 
         qe = QueryEngine(project.id)
-        answer = await qe.aquery(query, method=mode)
+        answer = await qe.aquery(query, method=mode, conversation_history=conversation_history)
+        conversation.add_turn(role='user', content=query)
+        conversation.add_turn(role='assistant', content=answer)
 
         return Response({'answer': answer})
