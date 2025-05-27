@@ -6,8 +6,8 @@ from indexer.parser.python import PythonParser
 class DynamicParserSelector:
     extension_parser_map = {
         'py': PythonParser,
-        'js': JavascriptParser,
-        'ts': TypescriptParser,
+        'js': JSXParser,
+        'ts': TSXParser,
         'jsx': JSXParser,
         'tsx': TSXParser,
     }
