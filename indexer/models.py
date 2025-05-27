@@ -4,7 +4,6 @@ import time
 import igraph
 import leidenalg as la
 import os
-import stack_graph
 
 from typing import Dict, List, Optional, cast
 
@@ -18,6 +17,7 @@ from indexer.constants import ReferenceTypeChoices
 from indexer.llm import LLM
 from indexer.parser.base import TreeSitterParser
 from indexer.parser.selector import DynamicParserSelector
+from indexer.reference_finder import ReferenceFinder
 from indexer.utils import asyncify_iter, compute_resolution_param, hexify_string, semaphored_routine
 
 def default_ignore_list_callable():
@@ -28,13 +28,16 @@ class Project(models.Model):
     root_dir = models.CharField(max_length=4096)
     ignore_list = models.JSONField(default=default_ignore_list_callable)
     git_origin_digest = models.CharField(max_length=4096, null=True)
+    language_type = models.CharField(max_length=200)
     
     parser_map = dict()
+    reference_finder = None
 
     async def parse_project(self):
         """
         Parse the project and generate entities.
         """
+        self.reference_finder = ReferenceFinder(self.name, self.root_dir, self.language_type)
         # time the parsing process
         start_time = time.perf_counter()
         await self.parse_folder('')
@@ -71,12 +74,9 @@ class Project(models.Model):
             if os.path.isdir(item_path):
                 tasks.append(asyncio.create_task(self.parse_folder(item_path, active_semaphore)))
             elif DynamicParserSelector.is_supported_extension(item_path):
-                extension = DynamicParserSelector.get_extension(item_path)
                 relative_path = os.path.relpath(item_path, self.root_dir)
-                graph_parser = self.parser_map.get(extension, stack_graph.init_parser(extension))
-                self.parser_map[extension] = graph_parser
                 full_path = os.path.join(self.root_dir, relative_path)
-                stack_graph.parse_file(graph_parser, full_path, relative_path)
+                self.reference_finder.index_file(full_path)
                 semaphored_generate_entities_function = semaphored_routine(active_semaphore, Entity.generate_entities_at_file_path)
                 tasks.append(asyncio.create_task(semaphored_generate_entities_function(self, relative_path)))
         
@@ -94,12 +94,9 @@ class Project(models.Model):
             if os.path.isdir(item_path):
                 self.dry_parse_folder(item_path)
             elif DynamicParserSelector.is_supported_extension(item_path):
-                extension = DynamicParserSelector.get_extension(item_path)
                 relative_path = os.path.relpath(item_path, self.root_dir)
-                graph_parser = self.parser_map.get(extension, stack_graph.init_parser(extension))
-                self.parser_map[extension] = graph_parser
                 full_path = os.path.join(self.root_dir, relative_path)
-                stack_graph.parse_file(graph_parser, full_path, relative_path)
+                self.reference_finder.index_file(full_path)
 
     async def generate_references(self):
       entities = Entity.objects.filter(project=self)
@@ -107,8 +104,7 @@ class Project(models.Model):
       semaphore = asyncio.Semaphore(20)
       for entity in entities:
           semaphored_generate_references = semaphored_routine(semaphore, entity.generate_references)
-          extension = DynamicParserSelector.get_extension(entity.full_path)
-          tasks.append(asyncio.create_task(semaphored_generate_references(parser=self.parser_map[extension])))
+          tasks.append(asyncio.create_task(semaphored_generate_references(reference_finder=self.reference_finder)))
       
       await asyncio.gather(*tasks) 
 
@@ -291,6 +287,7 @@ class Entity(models.Model):
     file_path = models.CharField(max_length=4096, null=True)
     start_line = models.IntegerField(null=True)
     end_line = models.IntegerField(null=True)
+    start_col = models.IntegerField(null=True)
     content_hash = models.CharField(max_length=64, null=True)
     
     # Higher order entity properties
@@ -417,6 +414,7 @@ class Entity(models.Model):
             file_path=relative_file_path,
             start_line=function['start_line'],
             end_line=function['end_line'],
+            start_col=function['start_col'],
             content_hash=function['content_hash'],
             type=Entity.Type.FUNCTION
         ) for function in function_entities]
@@ -429,6 +427,7 @@ class Entity(models.Model):
             file_path=relative_file_path,
             start_line=class_data['start_line'],
             end_line=class_data['end_line'],
+            start_col=class_data['start_col'],
             content_hash=class_data['content_hash'],
             type=Entity.Type.CLASS
         ) for class_data in class_entities]
@@ -441,6 +440,7 @@ class Entity(models.Model):
             file_path=relative_file_path,
             start_line=variable['start_line'],
             end_line=variable['end_line'],
+            start_col=variable['start_col'],
             content_hash=variable['content_hash'],
             type=Entity.Type.VARIABLE
         ) for variable in top_level_variable_entities]
@@ -453,6 +453,7 @@ class Entity(models.Model):
             file_path=relative_file_path,
             start_line=interface['start_line'],
             end_line=interface['end_line'],
+            start_col=interface['start_col'],
             content_hash=interface['content_hash'],
             type=Entity.Type.INTERFACE
         ) for interface in interface_entities]
@@ -499,15 +500,15 @@ class Entity(models.Model):
         for other_entity, summarised_reference, weight in results:
             Reference.objects.update_or_create(from_entity=self, to_entity=other_entity, type=ReferenceTypeChoices.ENTITY_REFERENCE, defaults={"description": summarised_reference, "weight": weight})
     
-    async def generate_references(self, parser=None):
+    async def generate_references(self, reference_finder=None):
         """
         Generate references for this entity.
         """
         if self.type == Entity.Type.HIGHER_LEVEL_ENTITY:
             await self.generate_references_for_higher_level_entity()
         else:
-            assert parser
-            await self.generate_external_references(parser)
+            assert reference_finder
+            await self.generate_external_references(reference_finder)
 
     async def generate_nested_entity_references(self):
         tasks = []
@@ -546,18 +547,18 @@ class Entity(models.Model):
         
         await nested_results
     
-    async def generate_external_references(self, stack_graph_parser):
+    async def generate_external_references(self, reference_finder: ReferenceFinder):
         
         nested_entity_references_tasks = []
         for nested_entity in self.top_level_nested_entities:
-            nested_entity_references_tasks.append(asyncio.create_task(nested_entity.generate_external_references(stack_graph_parser)))
+            nested_entity_references_tasks.append(asyncio.create_task(nested_entity.generate_external_references(reference_finder)))
         
         await asyncio.gather(*nested_entity_references_tasks)
         await self.generate_nested_entity_references()
 
         parsers: Dict[str, TreeSitterParser] = { self.full_path: DynamicParserSelector.select_parser(self.full_path) }
         self_parser = parsers[self.full_path]
-        raw_references = self_parser.find_references(stack_graph_parser, self.name, self.type, self.start_line-1, self.file_path, self.project.root_dir)
+        raw_references = self_parser.find_references(reference_finder, self.name, self.type, self.start_line-1, self.start_col-1, self.file_path, self.project.root_dir)
 
         async def process_reference(from_entity, to_entity, reference_type, data):
             description = await LLM.summarise_reference_to_other_concept(data)

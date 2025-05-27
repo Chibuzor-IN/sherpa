@@ -121,10 +121,11 @@ class ReferenceFinder:
       for reference in references:
           reference_uri = reference['uri']
           reference_line = reference['range']['start']['line']
-          result.append({
-              'uri': reference_uri,
-              'line_idx': reference_line,
-          })
+          reference_full_path = reference_uri[len('file://'):]
+          result.append((
+              reference_line,
+              reference_full_path,
+          ))
       return result
 
   def cleanup(self):

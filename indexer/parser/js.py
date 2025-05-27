@@ -3,14 +3,14 @@ import os
 import tree_sitter_javascript as tsjavascript
 import tree_sitter_typescript as tstypescript
 
-import stack_graph
-
 from tree_sitter import Language, Parser
 
 from indexer.constants import ReferenceTypeChoices
 from indexer.parser.base import TreeSitterParser
 
 from typing import Any, Dict, List
+
+from indexer.reference_finder import ReferenceFinder
 
 JS_LANGUAGE = Language(tsjavascript.language())
 TS_LANGUAGE = Language(tstypescript.language_typescript())
@@ -83,25 +83,23 @@ class BaseJavascriptParser(TreeSitterParser):
 
     top_level_variable_query = JS_LANGUAGE.query(top_level_variable_query_str)
 
-    def find_references(self, stack_graph_parser: Any, entity_name: str, entity_type: str, definition_start_line_idx: int, definition_rel_path: str, project_base_path: str) -> List[Dict[str, Any]]:
+    def find_references(self, reference_finder: ReferenceFinder, entity_name: str, entity_type: str, definition_start_line_idx: int, definition_start_col_idx: int, definition_rel_path: str, project_base_path: str) -> List[Dict[str, Any]]:
         # Extract all references to the entity within the file
         # This method is expected to work for both JavaScript and TypeScript
-        references = stack_graph.find_references(stack_graph_parser, entity_name, definition_start_line_idx, definition_rel_path)
+        definition_full_path = os.path.join(project_base_path, definition_rel_path)
+        references = reference_finder.find_references(definition_full_path, definition_start_line_idx, definition_start_col_idx)
         data = []
         parsers: Dict[str, TreeSitterParser] = {}
         
         for reference in references:
-            (name, line_idx, reference_rel_path) = reference
-            if name == 'this':
-                # Skip references via the 'this' keyword as we'd cover those relationships explicitly
-                continue
+            (line_idx, reference_full_path) = reference
+            reference_rel_path = os.path.relpath(reference_full_path, project_base_path)
             
-            reference_full_path = os.path.join(project_base_path, reference_rel_path)
             ParserClass = self.__class__
             parser = parsers.get(reference_full_path, ParserClass(reference_full_path))
             parsers[reference_full_path] = parser
 
-            node = TreeSitterParser.find_node_by_position_and_text(parser.tree.root_node, line_idx, name, parser.source_code)
+            node = TreeSitterParser.find_node_by_position_and_text(parser.tree.root_node, line_idx, entity_name, parser.source_code)
             if not node:
                 continue
             
