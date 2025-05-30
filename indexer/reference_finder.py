@@ -2,6 +2,8 @@ import os
 import subprocess
 import time
 
+from urllib.parse import unquote
+
 from pylspclient import LspClient, LspEndpoint, JsonRpcEndpoint
 from pylspclient.lsp_pydantic_strcuts import TextDocumentItem
 
@@ -121,7 +123,7 @@ class ReferenceFinder:
       for reference in references:
           reference_uri = reference['uri']
           reference_line = reference['range']['start']['line']
-          reference_full_path = reference_uri[len('file://'):]
+          reference_full_path = unquote(reference_uri[len('file://'):])
           result.append((
               reference_line,
               reference_full_path,
