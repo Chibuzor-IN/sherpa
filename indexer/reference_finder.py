@@ -39,7 +39,7 @@ class ReferenceFinder:
           stderr=subprocess.PIPE,
       )
       json_rpc_endpoint = JsonRpcEndpoint(self.process.stdin, self.process.stdout)
-      lsp_endpoint = LspEndpoint(json_rpc_endpoint, timeout=5)
+      lsp_endpoint = LspEndpoint(json_rpc_endpoint)
       self.lsp_client = LspClient(lsp_endpoint)
       root_uri = f"file://{root_path}"
       workspace_folders = [{'name': project_name, 'uri': root_uri}]
@@ -103,11 +103,11 @@ class ReferenceFinder:
       return len(symbols) > 0
 
   def find_references(self, definition_full_path: str, definition_start_line_idx: int, definition_start_col_idx: int):
-      if not self.file_has_symbols(definition_full_path):
-          self.index_file(definition_full_path)
-          # The delay here is to ensure the LSP server has time to process the file.
-          time.sleep(5)
-          # TODO: Maybe switch this to an async call
+      # if not self.file_has_symbols(definition_full_path):
+      #     self.index_file(definition_full_path)
+      #     # The delay here is to ensure the LSP server has time to process the file.
+      #     time.sleep(5)
+      #     # TODO: Maybe switch this to an async call
 
       file_uri = f"file://{definition_full_path}"
       references = self.lsp_client.lsp_endpoint.call_method("textDocument/references", textDocument={

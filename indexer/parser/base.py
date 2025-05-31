@@ -172,7 +172,7 @@ class TreeSitterParser:
                 return node
         for child in node.children:
             result = cls.find_node_by_position_and_text(child, target_row, target_text, source_bytes)
-            if result is not None:
+            if result:
                 return result
         return None
 
