@@ -176,11 +176,11 @@ class TreeSitterParser:
                 return result
         return None
 
-    def find_references(self, reference_finder: ReferenceFinder, entity_name: str, entity_type: str, definition_start_line_idx: int, definition_start_col_idx: int, definition_rel_path: str, project_base_path: str) -> List[Dict[str, Any]]:
+    async def find_references(self, reference_finder: ReferenceFinder, entity_name: str, entity_type: str, definition_start_line_idx: int, definition_start_col_idx: int, definition_rel_path: str, project_base_path: str) -> List[Dict[str, Any]]:
         # Here we will extract all references to the entity within the file
         # And return the reference type and the line number of the definition of the referring entity
         definition_full_path = os.path.join(project_base_path, definition_rel_path)
-        references = reference_finder.find_references(definition_full_path, definition_start_line_idx, definition_start_col_idx)
+        references = await reference_finder.find_references(definition_full_path, definition_start_line_idx, definition_start_col_idx)
         data = []
         parsers: Dict[str, TreeSitterParser] = {}
         for reference in references:

@@ -124,11 +124,11 @@ class Project(models.Model):
 
     async def generate_references(self):
       entities = Entity.objects.filter(project=self)
-      entity_by_path_and_line = {(entity.file_path, entity.start_line-1): entity for entity in entities}
+      entity_by_path_and_line = {(entity.file_path, entity.start_line): entity for entity in entities}
 
       tasks = []
       semaphore = asyncio.Semaphore(200)
-      for entity in entities[:10]:
+      for entity in entities:
           semaphored_generate_references = semaphored_routine(semaphore, entity.generate_references)
           tasks.append(asyncio.create_task(semaphored_generate_references(entity_by_path_and_line=entity_by_path_and_line, reference_finder=self.reference_finder)))
       
@@ -599,7 +599,7 @@ class Entity(models.Model):
 
         parsers: Dict[str, TreeSitterParser] = { self.full_path: DynamicParserSelector.select_parser(self.full_path) }
         self_parser = parsers[self.full_path]
-        raw_references = self_parser.find_references(reference_finder, self.name, self.type, self.start_line-1, self.start_col-1, self.file_path, self.project.root_dir)
+        raw_references = await self_parser.find_references(reference_finder, self.name, self.type, self.start_line-1, self.start_col-1, self.file_path, self.project.root_dir)
         async def process_reference(from_entity, to_entity, reference_type, data):
             description = await LLM.summarise_reference_to_other_concept(data)
             return (from_entity, to_entity, reference_type, description)
@@ -631,6 +631,7 @@ class Entity(models.Model):
             tasks.append(asyncio.create_task(process_reference(referencing_entity, self, reference_type, data)))
         
         results = await asyncio.gather(*tasks)
+        print(f"Generated {len(results)} external references for {self.name} ({self.type}) with raw references: {len(raw_references)})")
         references = []
 
         for from_entity, to_entity, reference_type, description in results:

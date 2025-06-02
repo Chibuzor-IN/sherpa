@@ -83,11 +83,11 @@ class BaseJavascriptParser(TreeSitterParser):
 
     top_level_variable_query = JS_LANGUAGE.query(top_level_variable_query_str)
 
-    def find_references(self, reference_finder: ReferenceFinder, entity_name: str, entity_type: str, definition_start_line_idx: int, definition_start_col_idx: int, definition_rel_path: str, project_base_path: str) -> List[Dict[str, Any]]:
+    async def find_references(self, reference_finder: ReferenceFinder, entity_name: str, entity_type: str, definition_start_line_idx: int, definition_start_col_idx: int, definition_rel_path: str, project_base_path: str) -> List[Dict[str, Any]]:
         # Extract all references to the entity within the file
         # This method is expected to work for both JavaScript and TypeScript
         definition_full_path = os.path.join(project_base_path, definition_rel_path)
-        references = reference_finder.find_references(definition_full_path, definition_start_line_idx, definition_start_col_idx)
+        references = await reference_finder.find_references(definition_full_path, definition_start_line_idx, definition_start_col_idx)
         data = []
         parsers: Dict[str, TreeSitterParser] = {}
         
@@ -125,9 +125,9 @@ class BaseJavascriptParser(TreeSitterParser):
                 # Terminal nodes to determine the definition line number
                 # JavaScript-specific definition patterns
                 if node.type in ["class_declaration", "function_declaration", "method_definition", 
-                                "arrow_function", "function_expression", "lexical_declaration", 
-                                "interface_declaration"]:
+                                "arrow_function", "function_expression", "interface_declaration"]:
                     definition_line_number = node.start_point[0] + 1
+                    reference_type = reference_type or ReferenceTypeChoices.DIRECT_REFERENCE
                     break
 
                 node = node.parent
