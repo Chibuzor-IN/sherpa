@@ -229,7 +229,12 @@ class Project(models.Model):
             tasks.append(asyncio.create_task(community.generate_references()))
         
         references = await asyncio.gather(*tasks)
-        Reference.objects.bulk_create(references)
+        flattened_references = [
+            reference 
+            for entity_references in references 
+            for reference in entity_references
+        ]
+        Reference.objects.bulk_create(flattened_references)
 
         return True
     
@@ -266,7 +271,12 @@ class Project(models.Model):
           reference_tasks.append(asyncio.create_task(semaphored_generate_references()))
       
       references = await asyncio.gather(*reference_tasks)
-      Reference.objects.bulk_create(references)
+      flattened_references = [
+          reference 
+          for entity_references in references 
+          for reference in entity_references
+      ]
+      Reference.objects.bulk_create(flattened_references)
 
       return True
 
