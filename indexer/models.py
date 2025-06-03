@@ -133,7 +133,12 @@ class Project(models.Model):
           tasks.append(asyncio.create_task(semaphored_generate_references(entity_by_path_and_line=entity_by_path_and_line, reference_finder=self.reference_finder)))
       
       references = await asyncio.gather(*tasks) 
-      Reference.objects.bulk_create(references)
+      flattened_references = [
+          reference 
+          for entity_references in references 
+          for reference in entity_references
+      ]
+      Reference.objects.bulk_create(flattened_references)
 
     def level_to_graph(self, level: int):
         level_graph = igraph.Graph(directed=True)
@@ -587,7 +592,12 @@ class Entity(models.Model):
             ))
         
         nested_references = await nested_results
-        return references + nested_references
+        flattened_nested_references = [
+            reference 
+            for nested_references in nested_references 
+            for reference in nested_references
+        ]
+        return references + flattened_nested_references
     
     async def generate_external_references(self, reference_finder: ReferenceFinder, entity_map: Dict[Tuple[str, int], 'Entity']) -> List['Reference']:
         nested_entity_references_tasks = []
@@ -595,6 +605,11 @@ class Entity(models.Model):
             nested_entity_references_tasks.append(asyncio.create_task(nested_entity.generate_external_references(reference_finder, entity_map)))
         
         nested_entity_references = await asyncio.gather(*nested_entity_references_tasks)
+        flattened_nested_entity_references = [
+            reference 
+            for nested_references in nested_entity_references 
+            for reference in nested_references
+        ]
         nested_references = await self.generate_nested_entity_references()
 
         parsers: Dict[str, TreeSitterParser] = { self.full_path: DynamicParserSelector.select_parser(self.full_path) }
@@ -631,7 +646,6 @@ class Entity(models.Model):
             tasks.append(asyncio.create_task(process_reference(referencing_entity, self, reference_type, data)))
         
         results = await asyncio.gather(*tasks)
-        print(f"Generated {len(results)} external references for {self.name} ({self.type}) with raw references: {len(raw_references)})")
         references = []
 
         for from_entity, to_entity, reference_type, description in results:
@@ -642,7 +656,7 @@ class Entity(models.Model):
                 description=description,
             ))
         
-        return references + nested_references + nested_entity_references
+        return references + nested_references + flattened_nested_entity_references
     
     @classmethod
     async def batch_set_embedding_vectors(cls, entity_ids: List[int]) -> None:
