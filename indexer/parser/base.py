@@ -5,7 +5,7 @@ from typing import Any, Dict, List
 
 from indexer.constants import ReferenceTypeChoices
 
-from tree_sitter import Parser
+from tree_sitter import Parser, Node as TreeSitterNode
 
 from indexer.llm import LLM
 from indexer.reference_finder import ReferenceFinder
@@ -162,7 +162,7 @@ class TreeSitterParser:
         return parsed_interfaces
 
     @classmethod
-    def find_node_by_position_and_text(cls, node, target_row: int, target_text: str, source_bytes: bytes):
+    def find_node_by_position_and_text(cls, node, target_row: int, target_text: str, source_bytes: bytes) -> TreeSitterNode:
         """
         Recursively search the AST for a node starting at the given row whose text matches target_text.
         """
