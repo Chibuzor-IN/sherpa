@@ -3,7 +3,7 @@ import os
 import tree_sitter_javascript as tsjavascript
 import tree_sitter_typescript as tstypescript
 
-from tree_sitter import Language, Parser
+from tree_sitter import Language, Parser, Node as TreeSitterNode
 
 from indexer.constants import ReferenceTypeChoices
 from indexer.parser.base import TreeSitterParser
@@ -59,6 +59,18 @@ class BaseJavascriptParser(TreeSitterParser):
               value: (arrow_function
                 parameters: (formal_parameters) @function.parameters
                 body: (statement_block) @function.body)))
+          
+          ;; Method Definitions in Objects
+          (pair
+            key: (property_identifier) @function.name
+            value: (arrow_function
+              parameters: (formal_parameters) @function.parameters
+              body: (statement_block) @function.body))
+          (pair
+            key: (property_identifier) @function.name
+            value: (function_expression
+              parameters: (formal_parameters) @function.parameters
+              body: (statement_block) @function.body))
         ]
     """
 
@@ -74,6 +86,13 @@ class BaseJavascriptParser(TreeSitterParser):
             (variable_declarator
               name: (identifier) @variable.name
               value: (_) @variable.value)))
+
+        (program
+          (export_statement
+            declaration: (lexical_declaration
+              (variable_declarator
+                name: (identifier) @variable.name
+                value: (_) @variable.value))))
         ]
     """
     
@@ -122,10 +141,24 @@ class BaseJavascriptParser(TreeSitterParser):
                         if entity_type == "interface":
                             reference_type = ReferenceTypeChoices.TYPE_EXTENSION
                 
+                terminal_node_types = {"class_declaration", "function_declaration", "method_definition", 
+                                       "arrow_function", "function_expression", "interface_declaration",
+                                       "pair"}
+                unnamed_terminal_node_types = { "arrow_function", "function_expression" }
+                name_node_types = {"property_identifier", "identifier", "type_identifier"}
                 # Terminal nodes to determine the definition line number
                 # JavaScript-specific definition patterns
-                if node.type in ["class_declaration", "function_declaration", "method_definition", 
-                                "arrow_function", "function_expression", "interface_declaration"]:
+                if node.type in unnamed_terminal_node_types:
+                    # In this case, we want to find the named sibling node
+                    siblings: List[TreeSitterNode] = node.parent.children
+                    name_node = next((sibling for sibling in siblings if sibling.type in name_node_types), None)
+                    if not name_node:
+                        node = node.parent
+                        continue
+                    
+                    definition_line_number = name_node.start_point[0] + 1
+                    reference_type = reference_type or ReferenceTypeChoices.DIRECT_REFERENCE
+                elif node.type in terminal_node_types:
                     definition_line_number = node.start_point[0] + 1
                     reference_type = reference_type or ReferenceTypeChoices.DIRECT_REFERENCE
                     break
@@ -181,7 +214,19 @@ class BaseTypescriptParser(BaseJavascriptParser):
               name: (identifier) @function.name
               value: (arrow_function
                 parameters: (formal_parameters) @function.parameters
-                body: (_) @function.body)))
+                body: (statement_block) @function.body)))
+          
+          ;; Method Definitions in Objects
+          (pair
+            key: (property_identifier) @function.name
+            value: (arrow_function
+              parameters: (formal_parameters) @function.parameters
+              body: (statement_block) @function.body))
+          (pair
+            key: (property_identifier) @function.name
+            value: (function_expression
+              parameters: (formal_parameters) @function.parameters
+              body: (statement_block) @function.body))
         ]
     """
 
@@ -197,6 +242,13 @@ class BaseTypescriptParser(BaseJavascriptParser):
             (variable_declarator
               name: (identifier) @variable.name
               value: (_) @variable.value)))
+
+        (program
+          (export_statement
+            declaration: (lexical_declaration
+              (variable_declarator
+                name: (identifier) @variable.name
+                value: (_) @variable.value))))
         ]
     """
     
