@@ -245,7 +245,7 @@ class Project(models.Model):
       # - top level variables get grouped together based on the file they are in and named semantically based on the variables
       all_file_paths = Entity.objects.filter(project=self, level=0).values_list('file_path', flat=True).distinct()
 
-      semaphore = asyncio.Semaphore(80)
+      semaphore = asyncio.Semaphore(40)
       semaphored_parse_partition = semaphored_routine(semaphore, self.parse_partition)
       all_tasks = []
       for file_path in all_file_paths:
