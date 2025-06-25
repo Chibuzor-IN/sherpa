@@ -1,14 +1,14 @@
 import asyncio
 import os
-import stack_graph
 
 from typing import Any, Dict, List
 
 from indexer.constants import ReferenceTypeChoices
 
-from tree_sitter import Parser
+from tree_sitter import Parser, Node as TreeSitterNode
 
 from indexer.llm import LLM
+from indexer.reference_finder import ReferenceFinder
 
 class TreeSitterParser:
     class_query = None
@@ -46,6 +46,7 @@ class TreeSitterParser:
             name = class_data["class.name"][0].text.decode("utf-8")
             start_line = class_data["class.name"][0].start_point[0] + 1
             end_line = class_data["class.body"][0].end_point[0] + 1
+            start_col = class_data["class.name"][0].start_point[1] + 1
             class_body = "\n".join(
                 [
                     line.decode("utf-8")
@@ -56,6 +57,7 @@ class TreeSitterParser:
                     "name": name,
                     "start_line": start_line,
                     "end_line": end_line,
+                    "start_col": start_col,
                     "definition": class_body,
                     "full_description": await LLM.summarise_entity(name, "class", class_body),
                 }
@@ -73,6 +75,7 @@ class TreeSitterParser:
             name = func_data["function.name"][0].text.decode("utf-8")
             start_line = func_data["function.name"][0].start_point[0] + 1
             end_line = func_data["function.body"][0].end_point[0] + 1
+            start_col = func_data["function.name"][0].start_point[1] + 1
             self.tree
             function_body = "\n".join(
                 [
@@ -84,6 +87,7 @@ class TreeSitterParser:
                     "name": name,
                     "start_line": start_line,
                     "end_line": end_line,
+                    "start_col": start_col,
                     "definition": function_body,
                     "full_description": await LLM.summarise_entity(name, "function", function_body),
                 }
@@ -103,6 +107,7 @@ class TreeSitterParser:
             name = var_data["variable.name"][0].text.decode("utf-8")
             start_line = var_data["variable.name"][0].start_point[0] + 1
             end_line = var_data["variable.value"][0].end_point[0] + 1
+            start_col = var_data["variable.name"][0].start_point[1] + 1
             variable_value = "\n".join(
                 [
                     line.decode("utf-8")
@@ -113,6 +118,7 @@ class TreeSitterParser:
                     "name": name,
                     "start_line": start_line,
                     "end_line": end_line,
+                    "start_col": start_col,
                     "definition": variable_value,
                     "full_description": await LLM.summarise_entity(name, "variable", variable_value),
                 }
@@ -135,6 +141,7 @@ class TreeSitterParser:
             name = interface_data["interface.name"][0].text.decode("utf-8")
             start_line = interface_data["interface.name"][0].start_point[0] + 1
             end_line = interface_data["interface.body"][0].end_point[0] + 1
+            start_col = interface_data["interface.name"][0].start_point[1] + 1
             interface_body = "\n".join(
                 [
                     line.decode("utf-8")
@@ -145,6 +152,7 @@ class TreeSitterParser:
                     "name": name,
                     "start_line": start_line,
                     "end_line": end_line,
+                    "start_col": start_col,
                     "definition": interface_body,
                     "full_description": await LLM.summarise_entity(name, "interface", interface_body),
                 }
@@ -154,7 +162,7 @@ class TreeSitterParser:
         return parsed_interfaces
 
     @classmethod
-    def find_node_by_position_and_text(cls, node, target_row: int, target_text: str, source_bytes: bytes):
+    def find_node_by_position_and_text(cls, node, target_row: int, target_text: str, source_bytes: bytes) -> TreeSitterNode:
         """
         Recursively search the AST for a node starting at the given row whose text matches target_text.
         """
@@ -164,29 +172,27 @@ class TreeSitterParser:
                 return node
         for child in node.children:
             result = cls.find_node_by_position_and_text(child, target_row, target_text, source_bytes)
-            if result is not None:
+            if result:
                 return result
         return None
 
-    def find_references(self, stack_graph_parser: Any, entity_name: str, entity_type: str, definition_start_line_idx: int, definition_rel_path: str, project_base_path: str) -> List[Dict[str, Any]]:
+    async def find_references(self, reference_finder: ReferenceFinder, entity_name: str, entity_type: str, definition_start_line_idx: int, definition_start_col_idx: int, definition_rel_path: str, project_base_path: str) -> List[Dict[str, Any]]:
         # Here we will extract all references to the entity within the file
         # And return the reference type and the line number of the definition of the referring entity
-        references = stack_graph.find_references(stack_graph_parser, entity_name, definition_start_line_idx, definition_rel_path)
+        definition_full_path = os.path.join(project_base_path, definition_rel_path)
+        references = await reference_finder.find_references(definition_full_path, definition_start_line_idx, definition_start_col_idx)
         data = []
         parsers: Dict[str, TreeSitterParser] = {}
         for reference in references:
-            (name, line_idx, reference_rel_path) = reference
-            if name == 'self':
-                # We want to skip references via the self keyword
-                # as we'd cover those relationships explicitly
-                continue
-            
-            reference_full_path = os.path.join(project_base_path, reference_rel_path)
+            (line_idx, reference_full_path) = reference
+            reference_rel_path = os.path.relpath(reference_full_path, project_base_path)
+
             ParserClass = self.__class__
             parser = parsers.get(reference_full_path, ParserClass(reference_full_path))
             parsers[reference_full_path] = parser
 
-            node = TreeSitterParser.find_node_by_position_and_text(parser.tree.root_node, line_idx, name, parser.source_code)
+            # TODO: Check to see if lsp will return the actual name in the reference
+            node = TreeSitterParser.find_node_by_position_and_text(parser.tree.root_node, line_idx, entity_name, parser.source_code)
             if not node:
                 continue
             
