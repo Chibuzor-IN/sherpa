@@ -1,3 +1,4 @@
+import asyncio
 import random
 import json
 import os
@@ -68,6 +69,7 @@ class LLM:
             return chat_response
         except Exception as e:
             if retry < 3:
+                await asyncio.sleep(2*retry)  # Exponential backoff
                 return await cls.aprompt(prompt_str, output_format, model, retry+1)
             raise e
 
