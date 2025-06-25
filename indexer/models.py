@@ -94,12 +94,12 @@ class Project(models.Model):
         for item in dir_items:
             item_path = os.path.join(folder_full_path, item)
             if os.path.isdir(item_path):
-                folder_results = self.parse_folder(item_path)
+                folder_results.append(self.parse_folder(item_path))
             elif DynamicParserSelector.is_supported_extension(item_path):
                 relative_path = os.path.relpath(item_path, self.root_dir)
                 full_path = os.path.join(self.root_dir, relative_path)
                 self.reference_finder.index_file(full_path)
-                file_results = Entity.generate_entities_at_file_path(self, relative_path)
+                file_results.append(Entity.generate_entities_at_file_path(self, relative_path))
 
         all_results = folder_results + file_results
         flattened_results = [
