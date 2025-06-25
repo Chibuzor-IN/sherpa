@@ -69,33 +69,25 @@ class Project(models.Model):
         await Entity.batch_set_embedding_vectors(project_entity_ids)
         await Reference.batch_set_embedding_vectors(project_reference_ids)
 
-    async def parse_folder(self, folder_path, generate_entities_semaphore=None) -> List['Entity']:
+    def parse_folder(self, folder_path) -> List['Entity']:
         """
         Parse a folder and generate entities.
         """
         folder_full_path = os.path.join(self.root_dir, folder_path)
         dir_items = [item for item in os.listdir(folder_full_path) if item not in self.ignore_list]
-        base_semaphore = asyncio.Semaphore(100)
-        active_semaphore = generate_entities_semaphore or base_semaphore
 
-        folder_tasks = []
-        file_tasks = []
+        file_results = []
+        folder_results = []
+
         for item in dir_items:
             item_path = os.path.join(folder_full_path, item)
             if os.path.isdir(item_path):
-                folder_tasks.append(asyncio.create_task(self.parse_folder(item_path, active_semaphore)))
+                folder_results = self.parse_folder(item_path)
             elif DynamicParserSelector.is_supported_extension(item_path):
                 relative_path = os.path.relpath(item_path, self.root_dir)
                 full_path = os.path.join(self.root_dir, relative_path)
                 self.reference_finder.index_file(full_path)
-                semaphored_generate_entities_function = semaphored_routine(active_semaphore, Entity.generate_entities_at_file_path)
-                file_tasks.append(asyncio.create_task(semaphored_generate_entities_function(self, relative_path)))
-
-        folder_futures = asyncio.gather(*folder_tasks)
-        file_futures = asyncio.gather(*file_tasks)
-
-        folder_results = await folder_futures
-        file_results = await file_futures
+                file_results = Entity.generate_entities_at_file_path(self, relative_path)
 
         all_results = folder_results + file_results
         flattened_results = [
@@ -319,7 +311,7 @@ class UserAPIKey(models.Model):
 class Entity(models.Model):
     project = models.ForeignKey(Project, on_delete=models.CASCADE, related_name="entities")
     name = models.CharField(max_length=255)
-    description = models.TextField()
+    description = models.TextField(null=True)
     description_summary = models.TextField(null=True)
     level = models.IntegerField(default=0)
 
@@ -397,6 +389,15 @@ class Entity(models.Model):
 
         return top_level_nested_entities
     
+    async def generate_descriptions(self):
+        assert self.level == 0, "This method should only be called for level 0 entities"
+        if self.description and self.description_summary:
+            return
+        definition_lines = DynamicParserSelector.select_parser(self.full_path).get_lines(self.start_line, self.end_line)
+        self.description = await LLM.summarise_entity(self.name, self.type, definition_lines) if not self.description else self.description
+        self.description_summary = await LLM.summarise_entity_description(self.description)
+        self.save()
+
     @staticmethod
     def get_top_level_entities_in_file(project: Project, file_path: str) -> QuerySet['Entity']:
         file_entities = Entity.objects.filter(
@@ -418,7 +419,7 @@ class Entity(models.Model):
         return top_level_entities_in_file
 
     @staticmethod
-    async def generate_entities_at_file_path(project, relative_file_path) -> List['Entity']:
+    def generate_entities_at_file_path(project, relative_file_path) -> List['Entity']:
         """
         Generate entities for a given file path.
         """
@@ -428,79 +429,49 @@ class Entity(models.Model):
             print(f"Parser not found for file: {file_path}")
             return
 
-        async def process_entity_type(parse_func):
-            entities = await parse_func()
-            tasks = []
-            async def parse_entity(entity):
-                entity['content_hash'] = hashlib.sha256(entity['definition'].encode()).hexdigest()
-                entity['description_summary'] = await LLM.summarise_entity_description(entity['full_description'])
-                return entity
-            
-            tasks = [asyncio.create_task(parse_entity(entity)) for entity in entities]
-            return await asyncio.gather(*tasks)
-        
-        async with asyncio.TaskGroup() as tg:
-            func_task = tg.create_task(process_entity_type(parser.get_functions))
-            class_task = tg.create_task(process_entity_type(parser.get_classes))
-            top_level_variable_task = tg.create_task(process_entity_type(parser.get_top_level_variables))
-            interface_task = tg.create_task(process_entity_type(parser.get_interfaces))
-
-        function_entities = await func_task
-        class_entities = await class_task
-        top_level_variable_entities = await top_level_variable_task
-        interface_entities = await interface_task
-
         functions = [Entity(
             project=project,
             name=function['name'],
-            description=function['full_description'],
-            description_summary=function['description_summary'],
             file_path=relative_file_path,
             start_line=function['start_line'],
             end_line=function['end_line'],
             start_col=function['start_col'],
-            content_hash=function['content_hash'],
+            content_hash=hashlib.sha256(function['definition'].encode()).hexdigest(),
             type=Entity.Type.FUNCTION
-        ) for function in function_entities]
+        ) for function in parser.get_functions()]
 
         classes = [Entity(
             project=project,
             name=class_data['name'],
-            description=class_data['full_description'],
-            description_summary=class_data['description_summary'],
             file_path=relative_file_path,
             start_line=class_data['start_line'],
             end_line=class_data['end_line'],
             start_col=class_data['start_col'],
-            content_hash=class_data['content_hash'],
+            content_hash=hashlib.sha256(class_data['definition'].encode()).hexdigest(),
             type=Entity.Type.CLASS
-        ) for class_data in class_entities]
+        ) for class_data in parser.get_classes()]
 
         variables = [Entity(
             project=project,
             name=variable['name'],
-            description=variable['full_description'],
-            description_summary=variable['description_summary'],
             file_path=relative_file_path,
             start_line=variable['start_line'],
             end_line=variable['end_line'],
             start_col=variable['start_col'],
-            content_hash=variable['content_hash'],
+            content_hash=hashlib.sha256(variable['definition'].encode()).hexdigest(),
             type=Entity.Type.VARIABLE
-        ) for variable in top_level_variable_entities]
+        ) for variable in parser.get_top_level_variables()]
 
         interfaces = [Entity(
             project=project,
             name=interface['name'],
-            description=interface['full_description'],
-            description_summary=interface['description_summary'],
             file_path=relative_file_path,
             start_line=interface['start_line'],
             end_line=interface['end_line'],
             start_col=interface['start_col'],
-            content_hash=interface['content_hash'],
+            content_hash=hashlib.sha256(interface['definition'].encode()).hexdigest(),
             type=Entity.Type.INTERFACE
-        ) for interface in interface_entities]
+        ) for interface in parser.get_interfaces()]
         
         data = []
         data.extend(functions)

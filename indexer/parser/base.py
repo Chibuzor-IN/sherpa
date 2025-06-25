@@ -37,12 +37,12 @@ class TreeSitterParser:
 
         return lines
         
-    async def get_classes(self):
+    def get_classes(self):
         # TODO: Collapse get_classes and get_functions into a single method
         captures = self.class_query.matches(self.tree.root_node)
         class_dicts = [capture[1] for capture in captures]
         
-        async def process_class_data(class_data):
+        def process_class_data(class_data):
             name = class_data["class.name"][0].text.decode("utf-8")
             start_line = class_data["class.name"][0].start_point[0] + 1
             end_line = class_data["class.body"][0].end_point[0] + 1
@@ -59,24 +59,20 @@ class TreeSitterParser:
                     "end_line": end_line,
                     "start_col": start_col,
                     "definition": class_body,
-                    "full_description": await LLM.summarise_entity(name, "class", class_body),
                 }
         
-        tasks = map(process_class_data, class_dicts)
-        parsed_classes = await asyncio.gather(*tasks)
-    
+        parsed_classes = list(map(process_class_data, class_dicts))
         return parsed_classes
 
-    async def get_functions(self):
+    def get_functions(self):
         captures = self.function_query.matches(self.tree.root_node)
         function_dicts = [capture[1] for capture in captures]
 
-        async def process_function_data(func_data):
+        def process_function_data(func_data):
             name = func_data["function.name"][0].text.decode("utf-8")
             start_line = func_data["function.name"][0].start_point[0] + 1
             end_line = func_data["function.body"][0].end_point[0] + 1
             start_col = func_data["function.name"][0].start_point[1] + 1
-            self.tree
             function_body = "\n".join(
                 [
                     line.decode("utf-8")
@@ -89,21 +85,18 @@ class TreeSitterParser:
                     "end_line": end_line,
                     "start_col": start_col,
                     "definition": function_body,
-                    "full_description": await LLM.summarise_entity(name, "function", function_body),
                 }
         
-        tasks = map(process_function_data, function_dicts)
-        parsed_functions = await asyncio.gather(*tasks)
-
+        parsed_functions = list(map(process_function_data, function_dicts))
         return parsed_functions
     
-    async def get_top_level_variables(self):
+    def get_top_level_variables(self):
         # This method is supposed to return all the variables defined in the file
         # that are not nested under any other entity
         captures = self.top_level_variable_query.matches(self.tree.root_node)
         variable_dicts = [capture[1] for capture in captures]
 
-        async def process_variable_data(var_data):
+        def process_variable_data(var_data):
             name = var_data["variable.name"][0].text.decode("utf-8")
             start_line = var_data["variable.name"][0].start_point[0] + 1
             end_line = var_data["variable.value"][0].end_point[0] + 1
@@ -120,14 +113,12 @@ class TreeSitterParser:
                     "end_line": end_line,
                     "start_col": start_col,
                     "definition": variable_value,
-                    "full_description": await LLM.summarise_entity(name, "variable", variable_value),
                 }
-        tasks = map(process_variable_data, variable_dicts)
-        parsed_variables = await asyncio.gather(*tasks)
         
+        parsed_variables = list(map(process_variable_data, variable_dicts))
         return parsed_variables
     
-    async def get_interfaces(self):
+    def get_interfaces(self):
         # TODO: Abstract the get_* methods into a single method
         # and have some way to register the getters for each entity type
         # And consider separating the CST parsing from the node summarisation
@@ -137,7 +128,7 @@ class TreeSitterParser:
         captures = self.interface_query.matches(self.tree.root_node)
         interface_dicts = [capture[1] for capture in captures]
 
-        async def process_interface_data(interface_data):
+        def process_interface_data(interface_data):
             name = interface_data["interface.name"][0].text.decode("utf-8")
             start_line = interface_data["interface.name"][0].start_point[0] + 1
             end_line = interface_data["interface.body"][0].end_point[0] + 1
@@ -154,11 +145,9 @@ class TreeSitterParser:
                     "end_line": end_line,
                     "start_col": start_col,
                     "definition": interface_body,
-                    "full_description": await LLM.summarise_entity(name, "interface", interface_body),
                 }
         
-        tasks = map(process_interface_data, interface_dicts)
-        parsed_interfaces = await asyncio.gather(*tasks)
+        parsed_interfaces = list(map(process_interface_data, interface_dicts))
         return parsed_interfaces
 
     @classmethod
