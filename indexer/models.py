@@ -48,8 +48,9 @@ class Project(models.Model):
         self.reference_finder = ReferenceFinder(self.name, self.root_dir, self.language_type)
         # time the parsing process
         start_time = time.perf_counter()
-        generated_entities = await self.parse_folder('')
+        generated_entities = self.parse_folder('')
         Entity.objects.bulk_create(generated_entities)
+        await self.summarise_level_zero_entities()
         print('PARSED FOLDERS AND FILES IN:', time.perf_counter() - start_time)
         await self.generate_references()
         print('GENERATED REFERENCES IN:', time.perf_counter() - start_time)
@@ -68,6 +69,17 @@ class Project(models.Model):
 
         await Entity.batch_set_embedding_vectors(project_entity_ids)
         await Reference.batch_set_embedding_vectors(project_reference_ids)
+    
+    async def summarise_level_zero_entities(self):
+        level_zero_entities = Entity.objects.filter(project=self, level=0)
+        semaphore = asyncio.Semaphore(100)
+        tasks = []
+        for entity in level_zero_entities:
+            semaphored_generate_descriptions = semaphored_routine(semaphore, entity.generate_descriptions)
+            tasks.append(asyncio.create_task(semaphored_generate_descriptions()))
+
+        updated_entities = await asyncio.gather(*tasks)
+        Entity.objects.bulk_update(updated_entities, ['description', 'description_summary'])
 
     def parse_folder(self, folder_path) -> List['Entity']:
         """
@@ -392,11 +404,12 @@ class Entity(models.Model):
     async def generate_descriptions(self):
         assert self.level == 0, "This method should only be called for level 0 entities"
         if self.description and self.description_summary:
-            return
+            return self
         definition_lines = DynamicParserSelector.select_parser(self.full_path).get_lines(self.start_line, self.end_line)
         self.description = await LLM.summarise_entity(self.name, self.type, definition_lines) if not self.description else self.description
         self.description_summary = await LLM.summarise_entity_description(self.description)
-        self.save()
+        
+        return self
 
     @staticmethod
     def get_top_level_entities_in_file(project: Project, file_path: str) -> QuerySet['Entity']:
