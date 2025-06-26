@@ -48,8 +48,9 @@ class Project(models.Model):
         self.reference_finder = ReferenceFinder(self.name, self.root_dir, self.language_type)
         # time the parsing process
         start_time = time.perf_counter()
-        generated_entities = await self.parse_folder('')
+        generated_entities = self.parse_folder('')
         Entity.objects.bulk_create(generated_entities)
+        await self.summarise_level_zero_entities()
         print('PARSED FOLDERS AND FILES IN:', time.perf_counter() - start_time)
         await self.generate_references()
         print('GENERATED REFERENCES IN:', time.perf_counter() - start_time)
@@ -68,34 +69,37 @@ class Project(models.Model):
 
         await Entity.batch_set_embedding_vectors(project_entity_ids)
         await Reference.batch_set_embedding_vectors(project_reference_ids)
+    
+    async def summarise_level_zero_entities(self):
+        level_zero_entities = Entity.objects.filter(project=self, level=0)
+        semaphore = asyncio.Semaphore(100)
+        tasks = []
+        for entity in level_zero_entities:
+            semaphored_generate_descriptions = semaphored_routine(semaphore, entity.generate_descriptions)
+            tasks.append(asyncio.create_task(semaphored_generate_descriptions()))
 
-    async def parse_folder(self, folder_path, generate_entities_semaphore=None) -> List['Entity']:
+        updated_entities = await asyncio.gather(*tasks)
+        Entity.objects.bulk_update(updated_entities, ['description', 'description_summary'])
+
+    def parse_folder(self, folder_path) -> List['Entity']:
         """
         Parse a folder and generate entities.
         """
         folder_full_path = os.path.join(self.root_dir, folder_path)
         dir_items = [item for item in os.listdir(folder_full_path) if item not in self.ignore_list]
-        base_semaphore = asyncio.Semaphore(100)
-        active_semaphore = generate_entities_semaphore or base_semaphore
 
-        folder_tasks = []
-        file_tasks = []
+        file_results = []
+        folder_results = []
+
         for item in dir_items:
             item_path = os.path.join(folder_full_path, item)
             if os.path.isdir(item_path):
-                folder_tasks.append(asyncio.create_task(self.parse_folder(item_path, active_semaphore)))
+                folder_results.append(self.parse_folder(item_path))
             elif DynamicParserSelector.is_supported_extension(item_path):
                 relative_path = os.path.relpath(item_path, self.root_dir)
                 full_path = os.path.join(self.root_dir, relative_path)
                 self.reference_finder.index_file(full_path)
-                semaphored_generate_entities_function = semaphored_routine(active_semaphore, Entity.generate_entities_at_file_path)
-                file_tasks.append(asyncio.create_task(semaphored_generate_entities_function(self, relative_path)))
-
-        folder_futures = asyncio.gather(*folder_tasks)
-        file_futures = asyncio.gather(*file_tasks)
-
-        folder_results = await folder_futures
-        file_results = await file_futures
+                file_results.append(Entity.generate_entities_at_file_path(self, relative_path))
 
         all_results = folder_results + file_results
         flattened_results = [
@@ -124,13 +128,17 @@ class Project(models.Model):
 
     async def generate_references(self):
       entities = Entity.objects.filter(project=self)
+      references = Reference.objects.filter(from_entity__project=self)
+
       entity_by_path_and_line = {(entity.file_path, entity.start_line): entity for entity in entities}
+      reference_map = {(reference.from_entity.name, reference.to_entity.name, reference.type, reference.start_line): reference for reference in references}
 
       tasks = []
       semaphore = asyncio.Semaphore(200)
       for entity in entities:
           semaphored_generate_references = semaphored_routine(semaphore, entity.generate_references)
-          tasks.append(asyncio.create_task(semaphored_generate_references(entity_by_path_and_line=entity_by_path_and_line, reference_finder=self.reference_finder)))
+          task = semaphored_generate_references(entity_by_path_and_line=entity_by_path_and_line, reference_map=reference_map, reference_finder=self.reference_finder)
+          tasks.append(asyncio.create_task(task))
       
       references = await asyncio.gather(*tasks) 
       flattened_references = [
@@ -138,7 +146,16 @@ class Project(models.Model):
           for entity_references in references 
           for reference in entity_references
       ]
-      Reference.objects.bulk_create(flattened_references)
+      created_references = Reference.objects.bulk_create(flattened_references)
+      
+      tasks = []
+      for reference in created_references:  
+          if not reference.description:
+              tasks.append(asyncio.create_task(reference.generate_description()))
+      
+      generated_references = await asyncio.gather(*tasks)
+      Reference.objects.bulk_update(generated_references, ['description'])
+
 
     def level_to_graph(self, level: int):
         level_graph = igraph.Graph(directed=True)
@@ -319,7 +336,7 @@ class UserAPIKey(models.Model):
 class Entity(models.Model):
     project = models.ForeignKey(Project, on_delete=models.CASCADE, related_name="entities")
     name = models.CharField(max_length=255)
-    description = models.TextField()
+    description = models.TextField(null=True)
     description_summary = models.TextField(null=True)
     level = models.IntegerField(default=0)
 
@@ -397,6 +414,16 @@ class Entity(models.Model):
 
         return top_level_nested_entities
     
+    async def generate_descriptions(self):
+        assert self.level == 0, "This method should only be called for level 0 entities"
+        if self.description and self.description_summary:
+            return self
+        definition_lines = DynamicParserSelector.select_parser(self.full_path).get_lines(self.start_line, self.end_line)
+        self.description = await LLM.summarise_entity(self.name, self.type, definition_lines) if not self.description else self.description
+        self.description_summary = await LLM.summarise_entity_description(self.description)
+        
+        return self
+
     @staticmethod
     def get_top_level_entities_in_file(project: Project, file_path: str) -> QuerySet['Entity']:
         file_entities = Entity.objects.filter(
@@ -418,7 +445,7 @@ class Entity(models.Model):
         return top_level_entities_in_file
 
     @staticmethod
-    async def generate_entities_at_file_path(project, relative_file_path) -> List['Entity']:
+    def generate_entities_at_file_path(project, relative_file_path) -> List['Entity']:
         """
         Generate entities for a given file path.
         """
@@ -428,79 +455,49 @@ class Entity(models.Model):
             print(f"Parser not found for file: {file_path}")
             return
 
-        async def process_entity_type(parse_func):
-            entities = await parse_func()
-            tasks = []
-            async def parse_entity(entity):
-                entity['content_hash'] = hashlib.sha256(entity['definition'].encode()).hexdigest()
-                entity['description_summary'] = await LLM.summarise_entity_description(entity['full_description'])
-                return entity
-            
-            tasks = [asyncio.create_task(parse_entity(entity)) for entity in entities]
-            return await asyncio.gather(*tasks)
-        
-        async with asyncio.TaskGroup() as tg:
-            func_task = tg.create_task(process_entity_type(parser.get_functions))
-            class_task = tg.create_task(process_entity_type(parser.get_classes))
-            top_level_variable_task = tg.create_task(process_entity_type(parser.get_top_level_variables))
-            interface_task = tg.create_task(process_entity_type(parser.get_interfaces))
-
-        function_entities = await func_task
-        class_entities = await class_task
-        top_level_variable_entities = await top_level_variable_task
-        interface_entities = await interface_task
-
         functions = [Entity(
             project=project,
             name=function['name'],
-            description=function['full_description'],
-            description_summary=function['description_summary'],
             file_path=relative_file_path,
             start_line=function['start_line'],
             end_line=function['end_line'],
             start_col=function['start_col'],
-            content_hash=function['content_hash'],
+            content_hash=hashlib.sha256(function['definition'].encode()).hexdigest(),
             type=Entity.Type.FUNCTION
-        ) for function in function_entities]
+        ) for function in parser.get_functions()]
 
         classes = [Entity(
             project=project,
             name=class_data['name'],
-            description=class_data['full_description'],
-            description_summary=class_data['description_summary'],
             file_path=relative_file_path,
             start_line=class_data['start_line'],
             end_line=class_data['end_line'],
             start_col=class_data['start_col'],
-            content_hash=class_data['content_hash'],
+            content_hash=hashlib.sha256(class_data['definition'].encode()).hexdigest(),
             type=Entity.Type.CLASS
-        ) for class_data in class_entities]
+        ) for class_data in parser.get_classes()]
 
         variables = [Entity(
             project=project,
             name=variable['name'],
-            description=variable['full_description'],
-            description_summary=variable['description_summary'],
             file_path=relative_file_path,
             start_line=variable['start_line'],
             end_line=variable['end_line'],
             start_col=variable['start_col'],
-            content_hash=variable['content_hash'],
+            content_hash=hashlib.sha256(variable['definition'].encode()).hexdigest(),
             type=Entity.Type.VARIABLE
-        ) for variable in top_level_variable_entities]
+        ) for variable in parser.get_top_level_variables()]
 
         interfaces = [Entity(
             project=project,
             name=interface['name'],
-            description=interface['full_description'],
-            description_summary=interface['description_summary'],
             file_path=relative_file_path,
             start_line=interface['start_line'],
             end_line=interface['end_line'],
             start_col=interface['start_col'],
-            content_hash=interface['content_hash'],
+            content_hash=hashlib.sha256(interface['definition'].encode()).hexdigest(),
             type=Entity.Type.INTERFACE
-        ) for interface in interface_entities]
+        ) for interface in parser.get_interfaces()]
         
         data = []
         data.extend(functions)
@@ -553,7 +550,10 @@ class Entity(models.Model):
         
         return references
     
-    async def generate_references(self, entity_by_path_and_line: Dict[Tuple[str, int], 'Entity']=None, reference_finder=None) -> List['Reference']:
+    async def generate_references(self, 
+                                  entity_by_path_and_line: Dict[Tuple[str, int], 'Entity']=None, 
+                                  reference_map: Dict[Tuple[str, str, str, int], 'Reference']=None,
+                                  reference_finder=None) -> List['Reference']:
         """
         Generate references for this entity.
         """
@@ -562,7 +562,7 @@ class Entity(models.Model):
         else:
             assert reference_finder
             assert entity_by_path_and_line
-            return await self.generate_external_references(reference_finder, entity_by_path_and_line)
+            return await self.generate_external_references(reference_finder, entity_by_path_and_line, reference_map)
 
     async def generate_nested_entity_references(self) -> List['Reference']:
         tasks = []
@@ -609,10 +609,13 @@ class Entity(models.Model):
         ]
         return references + flattened_nested_references
     
-    async def generate_external_references(self, reference_finder: ReferenceFinder, entity_map: Dict[Tuple[str, int], 'Entity']) -> List['Reference']:
+    async def generate_external_references(self, 
+                                           reference_finder: ReferenceFinder, 
+                                           entity_map: Dict[Tuple[str, int], 'Entity'],
+                                           reference_map: Dict[Tuple[str, str, str, int], 'Reference']) -> List['Reference']:
         nested_entity_references_tasks = []
         for nested_entity in self.top_level_nested_entities:
-            nested_entity_references_tasks.append(asyncio.create_task(nested_entity.generate_external_references(reference_finder, entity_map)))
+            nested_entity_references_tasks.append(asyncio.create_task(nested_entity.generate_external_references(reference_finder, entity_map, reference_map)))
         
         nested_entity_references = await asyncio.gather(*nested_entity_references_tasks)
         flattened_nested_entity_references = [
@@ -625,47 +628,27 @@ class Entity(models.Model):
         parsers: Dict[str, TreeSitterParser] = { self.full_path: DynamicParserSelector.select_parser(self.full_path) }
         self_parser = parsers[self.full_path]
         raw_references = await self_parser.find_references(reference_finder, self.name, self.type, self.start_line-1, self.start_col-1, self.file_path, self.project.root_dir)
-        async def process_reference(from_entity, to_entity, reference_type, data):
-            description = await LLM.summarise_reference_to_other_concept(data)
-            return (from_entity, to_entity, reference_type, description)
-        
-        tasks = []
-
+        references = []
         for raw_reference in raw_references:
             reference_type = raw_reference["reference_type"]
             definition_line_number = raw_reference["definition_line_number"]
             definition_rel_path = raw_reference["definition_rel_path"]
-            definition_full_path = os.path.join(self.project.root_dir, definition_rel_path)
             referencing_entity = entity_map.get((definition_rel_path, definition_line_number))
             if not referencing_entity:
                 continue
-
-            definition_file_parser = parsers.get(definition_rel_path, DynamicParserSelector.select_parser(definition_full_path))
-            parsers[definition_rel_path] = definition_file_parser
-
-            data = {
-                "source_name": referencing_entity.name,
-                "source_type": referencing_entity.type,
-                "source_summary": referencing_entity.description_summary,
-                "source_definition": definition_file_parser.get_lines(definition_line_number, definition_line_number),
-                "referenced_entity_name": self.name,
-                "referenced_entity_type": self.type,
-                "referenced_entity_summary": self.description_summary,
-                "reference_type": reference_type,
-            }
-            tasks.append(asyncio.create_task(process_reference(referencing_entity, self, reference_type, data)))
-        
-        results = await asyncio.gather(*tasks)
-        references = []
-
-        for from_entity, to_entity, reference_type, description in results:
+            
+            existing_reference = reference_map.get((referencing_entity.name, self.name, reference_type, definition_line_number))
+            if existing_reference:
+                continue
+            
             references.append(Reference(
-                from_entity=from_entity,
-                to_entity=to_entity,
+                from_entity=referencing_entity,
+                to_entity=self,
                 type=reference_type,
-                description=description,
+                file_path=definition_rel_path,
+                start_line=definition_line_number,
             ))
-        
+
         return references + nested_references + flattened_nested_entity_references
     
     @classmethod
@@ -691,7 +674,7 @@ class Reference(models.Model):
     from_entity = models.ForeignKey(Entity, on_delete=models.CASCADE, related_name="references")
     to_entity = models.ForeignKey(Entity, on_delete=models.CASCADE, related_name="referenced_by")
     
-    description = models.TextField()
+    description = models.TextField(null=True)
     description_embedding = VectorField(dimensions=settings.EMBEDDING_VECTOR_SIZE, blank=True, null=True)
 
     # This is nullable because of higher level entities
@@ -718,6 +701,24 @@ class Reference(models.Model):
     def save(self, *args, **kwargs):
         self.weight = self.WEIGHT_MAP.get(self.type, 1)
         super().save(*args, **kwargs)
+
+    async def generate_description(self) -> 'Reference':
+        definition_full_path = os.path.join(self.from_entity.project.root_dir, self.file_path)
+        definition_file_parser = DynamicParserSelector.select_parser(definition_full_path)
+
+        data = {
+            "source_name": self.from_entity.name,
+            "source_type": self.from_entity.type,
+            "source_summary": self.from_entity.description_summary,
+            "source_definition": definition_file_parser.get_lines(self.start_line, self.start_line),
+            "referenced_entity_name": self.to_entity.name,
+            "referenced_entity_type": self.to_entity.type,
+            "referenced_entity_summary": self.to_entity.description_summary,
+            "reference_type": self.type,
+        }
+        description = await LLM.summarise_reference_to_other_concept(data)
+        self.description = description
+        return self
 
     @classmethod
     async def batch_set_embedding_vectors(cls, reference_ids: List[int]) -> None:
