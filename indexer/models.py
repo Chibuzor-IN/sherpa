@@ -5,6 +5,7 @@ import igraph
 import leidenalg as la
 import os
 
+from datetime import datetime
 from typing import Dict, List, Optional, Tuple, cast
 
 from django.conf import settings
@@ -50,6 +51,7 @@ class Project(models.Model):
         start_time = time.perf_counter()
         generated_entities = self.parse_folder('')
         Entity.objects.bulk_create(generated_entities)
+        FileMetadata.generate_metadata_for_project(self)
         await self.summarise_level_zero_entities()
         print('PARSED FOLDERS AND FILES IN:', time.perf_counter() - start_time)
         await self.generate_references()
@@ -305,7 +307,6 @@ class Project(models.Model):
     
     def __str__(self):
         return self.name
-
 
 class ProjectVisibility(models.Model):
     project = models.ForeignKey(Project, on_delete=models.CASCADE, related_name="visibilities")
@@ -730,7 +731,6 @@ class Reference(models.Model):
             for reference, embedding in zip(batch, embeddings):
                 reference.description_embedding = embedding
                 reference.save()
-
 class Conversation(models.Model):
     project_visibility = models.ForeignKey(ProjectVisibility, on_delete=models.CASCADE, related_name="conversations")
     created_at = models.DateTimeField(auto_now_add=True)
@@ -770,3 +770,63 @@ class ConversationTurn(models.Model):
     def __str__(self):
         return f"{self.role}: {self.content}"
   
+class FileMetadata(models.Model):
+    project = models.ForeignKey(Project, on_delete=models.CASCADE, related_name="file_metadata")
+    file_path = models.CharField(max_length=4096)
+    last_modified = models.DateTimeField()
+    content_hash = models.CharField(max_length=64, null=True)
+
+    class Meta:
+        unique_together = ('project', 'file_path')
+
+    def __str__(self):
+        return f"{self.project.name} - {self.file_path}"
+    
+
+    @staticmethod
+    def generate_metadata_for_project(project: 'Project') -> Tuple[List['FileMetadata'], List['FileMetadata']]:
+        """
+        Generate file metadata for all files in the project.
+        """
+        new_file_metadata_list = []
+        update_file_metadata_list = []
+
+        project_files_qs = project.entities.filter(level=0).only('file_path').distinct()
+        project_files = project_files_qs.values_list('file_path', flat=True)
+
+        project_metadata = FileMetadata.objects.filter(project=project, file_path__in=project_files)
+        exisiting_metadata_by_path = {metadata.file_path: metadata for metadata in project_metadata}
+
+        for file_path in project_files:
+            full_path = os.path.join(project.root_dir, file_path)
+            if not os.path.exists(full_path):
+                continue
+            
+            last_modified = datetime.fromtimestamp(os.path.getmtime(full_path))
+            content_hash = hashlib.sha256(open(full_path, 'rb').read()).hexdigest()
+            if file_path in exisiting_metadata_by_path:
+                existing_metadata = exisiting_metadata_by_path[file_path]
+                if existing_metadata.content_hash == content_hash:
+                    continue
+                
+                existing_metadata.last_modified = last_modified
+                existing_metadata.content_hash = content_hash
+                update_file_metadata_list.append(existing_metadata)
+            else:
+                file_metadata = FileMetadata(
+                    project=project,
+                    file_path=file_path,
+                    last_modified=last_modified,
+                    content_hash=content_hash
+                )
+                new_file_metadata_list.append(file_metadata)
+
+        created_metadata = []
+        updated_metadata = []
+
+        if update_file_metadata_list:
+            updated_metadata = FileMetadata.objects.bulk_update(update_file_metadata_list, ['last_modified', 'content_hash'])
+        if new_file_metadata_list:
+            created_metadata = FileMetadata.objects.bulk_create(new_file_metadata_list)
+
+        return (created_metadata, updated_metadata)
