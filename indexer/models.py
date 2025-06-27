@@ -6,7 +6,7 @@ import leidenalg as la
 import os
 
 from datetime import datetime
-from typing import Dict, List, Optional, Tuple, cast
+from typing import Dict, Iterable, List, Optional, Tuple, cast
 
 from django.conf import settings
 from django.db import models
@@ -42,11 +42,18 @@ class Project(models.Model):
     parser_map = dict()
     reference_finder = None
 
+    def init_reference_finder(self):
+        """
+        Initialize the reference finder for the project.
+        """
+        self.reference_finder = ReferenceFinder(self.name, self.root_dir, self.language_type)
+        self.dry_parse_folder('')
+
     async def parse_project(self):
         """
         Parse the project and generate entities.
         """
-        self.reference_finder = ReferenceFinder(self.name, self.root_dir, self.language_type)
+        self.init_reference_finder()
         # time the parsing process
         start_time = time.perf_counter()
         generated_entities = self.parse_folder('')
@@ -128,8 +135,8 @@ class Project(models.Model):
                 full_path = os.path.join(self.root_dir, relative_path)
                 self.reference_finder.index_file(full_path)
 
-    async def generate_references(self):
-      entities = Entity.objects.filter(project=self)
+    async def generate_references(self, entity_qs: Optional[Iterable['Entity']]=None):
+      entities = entity_qs or Entity.objects.filter(project=self)
       references = Reference.objects.filter(from_entity__project=self)
 
       entity_by_path_and_line = {(entity.file_path, entity.start_line): entity for entity in entities}
@@ -157,7 +164,6 @@ class Project(models.Model):
       
       generated_references = await asyncio.gather(*tasks)
       Reference.objects.bulk_update(generated_references, ['description'])
-
 
     def level_to_graph(self, level: int):
         level_graph = igraph.Graph(directed=True)
