@@ -225,6 +225,28 @@ class ReferenceFinder:
           
           raise e
 
+  async def find_definition(self, reference_full_path: str, reference_start_line_idx: int, reference_start_col_idx: int):
+      worker = self.get_worker_for_path(reference_full_path)
+      if not worker.file_has_symbols(reference_full_path):
+          self.index_file(reference_full_path)
+          # Allow some time for the LSP server to process the file
+          await asyncio.sleep(1)
+
+      file_uri = f"file://{reference_full_path}"
+      definition = worker.lsp_client.lsp_endpoint.call_method("textDocument/definition", textDocument={
+              "uri": file_uri
+          }, position={
+              "line": reference_start_line_idx,
+              "character": reference_start_col_idx
+          })
+
+      if not definition:
+          return None
+      
+      definition_uri = definition[0]['uri']
+      definition_line = definition[0]['range']['start']['line']
+      return (unquote(definition_uri[len('file://'):]), definition_line)
+  
   def clear_worker_state(self, worker_id: int):
       worker_index = worker_id - 1
       worker = self.workers[worker_index]
