@@ -1,8 +1,11 @@
+import asyncio
 import hashlib
 import os
 from typing import Dict, List, Tuple 
 
 from indexer.models import Project, Entity, FileMetadata
+from indexer.parser.base import TreeSitterParser
+from indexer.parser.selector import DynamicParserSelector
 
 class ProjectUtil:
     async def incremental_index(self, project: Project):
@@ -97,7 +100,6 @@ class ProjectUtil:
             Entity.objects.bulk_update(hard_updated_entities, ['start_line', 'end_line', 'content_hash', 'description', 'description_summary', 'description_embedding', 'description_summary_embedding'])
 
         created_entities = Entity.objects.bulk_create(new_entities)
-        await project.generate_references(created_entities)
 
         # Clear out deleted files
         deleted_file_metadata = FileMetadata.objects.filter(project=project, file_path__in=deleted_files)
@@ -107,7 +109,44 @@ class ProjectUtil:
         deleted_entities.delete()
 
         FileMetadata.generate_metadata_for_project(project)
+
+        # Of the updated entities, we need to regenerate their references
+        project_entities = Entity.objects.filter(project=project)
+        entities_by_file_path_and_start_line: Dict[Tuple[str, int], List[Entity]] = {}
+        for entity in project_entities:
+            if (entity.file_path, entity.start_line) not in entities_by_file_path_and_start_line:
+                entities_by_file_path_and_start_line[(entity.file_path, entity.start_line)] = []
+            entities_by_file_path_and_start_line[(entity.file_path, entity.start_line)].append(entity)
+
+        cleared_references = Entity.objects.filter(project=project, pk__in=hard_updated_entities)
+        cleared_references.delete()
+
+        definition_tasks = []
+        parser_map: Dict[str, TreeSitterParser] = {}
+        for entity in hard_updated_entities:
+            parser: TreeSitterParser = parser_map.get(entity.file_path, DynamicParserSelector.select_parser(entity.file_path))
+            assert parser
+            parser_map[entity.file_path] = parser
+
+            definition_tasks.append(asyncio.create_task(parser.get_referenced_entities_in_block(project.reference_finder, entity.start_line-1, entity.end_line-1)))
+
+        definitions_in_blocks = await asyncio.gather(*definition_tasks)
+        reference_update_candidate_entities: List[Entity] = []
+        for definitions in definitions_in_blocks:
+            if not definitions:
+                continue
+            
+            for definition in definitions:
+                if (definition[0], definition[1]) in entities_by_file_path_and_start_line:
+                    entities = entities_by_file_path_and_start_line[(definition[0], definition[1])]
+                    reference_update_candidate_entities.extend(entities)
+        
+        reference_entities = Entity.objects.filter(project=project, pk__in=[entity.pk for entity in reference_update_candidate_entities + created_entities]).distinct()
+        await project.generate_references(reference_entities)
         await project.summarise_level_zero_entities()
+
+        # TODO
+        # - Reconstruct the higher level entities
 
 
     
