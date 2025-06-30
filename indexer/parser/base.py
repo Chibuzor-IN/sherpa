@@ -1,20 +1,21 @@
 import asyncio
 import os
 
-from typing import Any, Dict, List
+from typing import Any, Dict, List, Tuple
 
 from indexer.constants import ReferenceTypeChoices
 
-from tree_sitter import Parser, Node as TreeSitterNode
+from tree_sitter import Parser, Node as TreeSitterNode, Query
 
 from indexer.llm import LLM
 from indexer.reference_finder import ReferenceFinder
 
 class TreeSitterParser:
-    class_query = None
-    function_query = None
-    top_level_variable_query = None
-    interface_query = None
+    class_query: Query = None
+    function_query: Query = None
+    top_level_variable_query: Query = None
+    interface_query: Query = None
+    identifier_query: Query = None
 
     parser: Parser = None
 
@@ -229,3 +230,26 @@ class TreeSitterParser:
                 })
                 
         return data
+
+    async def get_referenced_entities_in_block(self, reference_finder: ReferenceFinder, block_start_line_idx: int, block_end_line_idx: int) -> List[Tuple[str, int]]:
+        """
+        Get all the entities that are referenced within a block of code.
+        The block is defined by the start and end line indices.
+        """
+        lines = self.get_lines(block_start_line_idx+1, block_end_line_idx+1)
+        tree = self.parser.parse(lines.encode("utf-8"))
+
+        identifier_captures = self.identifier_query.matches(tree.root_node)
+        identifier_capture_dicts = [capture[1] for capture in identifier_captures]
+        block_identifiers = [
+            (identifier['identifier.name'][0].text.decode("utf-8"), identifier["interface.name"][0].start_point[0], identifier["interface.name"][0].start_point[1]) 
+            for identifier in identifier_capture_dicts
+        ]
+
+        tasks = []
+        for reference_full_path, start_line_idx, start_col_idx in block_identifiers:
+            tasks.append(asyncio.create_task(reference_finder.find_definition(reference_full_path, start_line_idx, start_col_idx)))
+
+        results = await asyncio.gather(*tasks)
+
+        return results

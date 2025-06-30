@@ -44,4 +44,10 @@ class PythonParser(TreeSitterParser):
         """
     )
 
+    identifier_query = PY_LANGUAGE.query(
+        """
+        (identifier) @identifier.name
+        """
+    )
+
     parser = Parser(PY_LANGUAGE)

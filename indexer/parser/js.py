@@ -96,11 +96,17 @@ class BaseJavascriptParser(TreeSitterParser):
         ]
     """
     
+    identifier_query_str = """
+      (identifier) @identifier.name
+    """
+    
     class_query = JS_LANGUAGE.query(class_query_str)
 
     function_query = JS_LANGUAGE.query(function_query_str)
 
     top_level_variable_query = JS_LANGUAGE.query(top_level_variable_query_str)
+
+    identifier_query = JS_LANGUAGE.query(identifier_query_str)
 
     async def find_references(self, reference_finder: ReferenceFinder, entity_name: str, entity_type: str, definition_start_line_idx: int, definition_start_col_idx: int, definition_rel_path: str, project_base_path: str) -> List[Dict[str, Any]]:
         # Extract all references to the entity within the file
@@ -257,6 +263,10 @@ class BaseTypescriptParser(BaseJavascriptParser):
           name: (type_identifier) @interface.name
           body: (interface_body) @interface.body)
     """
+
+    identifier_query_str = """
+      (identifier) @identifier.name
+    """
     
 class JavascriptParser(BaseJavascriptParser):
     parser = Parser(JS_LANGUAGE)
@@ -268,6 +278,7 @@ class TypescriptParser(BaseTypescriptParser):
     function_query = TS_LANGUAGE.query(BaseTypescriptParser.function_query_str)
     top_level_variable_query = TS_LANGUAGE.query(BaseTypescriptParser.top_level_variable_query_str)
     interface_query = TS_LANGUAGE.query(BaseTypescriptParser.interface_query_str)
+    identifier_query = JS_LANGUAGE.query(BaseTypescriptParser.identifier_query_str)
 
 class JSXParser(JavascriptParser):
   pass
@@ -278,3 +289,4 @@ class TSXParser(TypescriptParser):
     function_query = TSX_LANGUAGE.query(BaseTypescriptParser.function_query_str)
     top_level_variable_query = TSX_LANGUAGE.query(BaseTypescriptParser.top_level_variable_query_str)
     interface_query = TSX_LANGUAGE.query(BaseTypescriptParser.interface_query_str)
+    identifier_query = JS_LANGUAGE.query(BaseTypescriptParser.identifier_query_str)
