@@ -3,6 +3,8 @@ import hashlib
 import os
 from typing import Dict, List, Tuple 
 
+from django.db.models import Q
+
 from indexer.models import Project, Entity, FileMetadata
 from indexer.parser.base import TreeSitterParser
 from indexer.parser.selector import DynamicParserSelector
@@ -106,7 +108,7 @@ class ProjectUtil:
         deleted_file_metadata = FileMetadata.objects.filter(project=project, file_path__in=deleted_files)
         deleted_file_metadata.delete()
         
-        deleted_entities = Entity.objects.filter(project=project, file_path__in=deleted_files).union(Entity.objects.filter(project=project, pk__in=list(deleted_entity_ids)))
+        deleted_entities = Entity.objects.filter(Q(project=project) & (Q(pk__in=list(deleted_entity_ids)) | Q(file_path__in=deleted_files)))
 
         affected_level_zero_entity_ids = {entity.pk for entity in hard_updated_entities + list(deleted_entities)}
         current_top_level_variable_entities = Entity.get_top_level_entities(project).filter(type=Entity.Type.VARIABLE)
