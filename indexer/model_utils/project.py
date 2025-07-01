@@ -51,7 +51,7 @@ class ProjectUtil:
         # Index new files
         new_entities: List[Entity] = []
         for file_path in new_files:
-            file_entities = Entity.generate_entities_at_file_path(self, file_path)
+            file_entities = Entity.generate_entities_at_file_path(project, file_path)
             new_entities.extend(file_entities)
 
         # Index updated files
@@ -73,7 +73,7 @@ class ProjectUtil:
 
         for file in updated_files:
             file_path = file.file_path
-            file_entities = Entity.generate_entities_at_file_path(self, file_path)
+            file_entities = Entity.generate_entities_at_file_path(project, file_path)
             deleted_file_entity_ids = set([entity.pk for entity in entities_by_file_path.get(file_path, [])])
             for entity in file_entities:
                 if (entity.file_path, entity.name) in existing_entities_by_path_and_name:
@@ -154,7 +154,7 @@ class ProjectUtil:
                 if (definition[0], definition[1]) in entities_by_file_path_and_start_line:
                     entities = entities_by_file_path_and_start_line[(definition[0], definition[1])]
                     reference_update_candidate_entities.extend(entities)
-        
+
         reference_entities = Entity.objects.filter(project=project, pk__in=[entity.pk for entity in reference_update_candidate_entities + created_entities]).distinct()
         await project.generate_references(reference_entities)
         await project.summarise_level_zero_entities()
