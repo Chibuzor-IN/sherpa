@@ -8,7 +8,8 @@ from indexer.parser.base import TreeSitterParser
 from indexer.parser.selector import DynamicParserSelector
 
 class ProjectUtil:
-    async def incremental_index(self, project: Project):
+    @staticmethod
+    async def incremental_index(project: Project):
         # Here, we want to get the index diff for the project in terms of:
         # - New files added
         # - Existing files deleted
