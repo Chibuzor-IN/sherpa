@@ -484,7 +484,7 @@ class Entity(models.Model):
         parser = DynamicParserSelector.select_parser(file_path)
         if not parser:
             print(f"Parser not found for file: {file_path}")
-            return
+            return []
 
         functions = [Entity(
             project=project,
