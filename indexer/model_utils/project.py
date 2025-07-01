@@ -91,7 +91,7 @@ class ProjectUtil:
                 else:  
                     new_entities.append(entity)
             
-            deleted_entitiy_ids.update(deleted_file_entity_ids)
+            deleted_entity_ids.update(deleted_file_entity_ids)
         
         if soft_updated_entities:
             Entity.objects.bulk_update(soft_updated_entities, ['start_line', 'end_line'])
@@ -105,8 +105,8 @@ class ProjectUtil:
         deleted_file_metadata = FileMetadata.objects.filter(project=project, file_path__in=deleted_files)
         deleted_file_metadata.delete()
         
-        deleted_entities = Entity.objects.filter(project=project, file_path__in=deleted_files).union(Entity.objects.filter(project=project, pk__in=list(deleted_entitiy_ids)))
-        
+        deleted_entities = Entity.objects.filter(project=project, file_path__in=deleted_files).union(Entity.objects.filter(project=project, pk__in=list(deleted_entity_ids)))
+
         affected_level_zero_entity_ids = {entity.pk for entity in hard_updated_entities + deleted_entities}
         current_top_level_variable_entities = Entity.get_top_level_entities(project).filter(type=Entity.Type.VARIABLE)
         created_variable_entity_files = current_top_level_variable_entities\
