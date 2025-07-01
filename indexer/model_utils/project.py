@@ -56,7 +56,7 @@ class ProjectUtil:
         # Soft updated entities are those that have a change in start/end positions but not content
         hard_updated_entities: List[Entity] = []
         soft_updated_entities: List[Entity] = []
-        deleted_entitiy_ids = set()
+        deleted_entity_ids = set()
 
         project_entities = Entity.objects.filter(project=project)
         existing_entities_by_path_and_name: Dict[Tuple[str, str], Entity] = {}
