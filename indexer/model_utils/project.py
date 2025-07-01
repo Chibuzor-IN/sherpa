@@ -26,35 +26,31 @@ class ProjectUtil:
         deleted_files = set(existing_files_by_path.keys())
         updated_files: List[FileMetadata] = []
 
-        def traverse_directory(root_dir: str):
-            for root, directories, files in os.walk(root_dir):
-                for file_name in files:
-                    if file_name in project.ignore_list:
-                        continue
-                    full_path = os.path.join(root, file_name)
-                    rel_path = os.path.relpath(full_path, project_root)
-                    if rel_path not in existing_files_by_path:
-                        new_files.append(rel_path)
-                    else:
-                        existing_file = existing_files_by_path[rel_path]
-                        current_file_hash = hashlib.sha256(open(full_path, 'rb').read()).hexdigest()
-                        if existing_file.content_hash != current_file_hash:
-                            updated_files.append(existing_file)
-                        deleted_files.remove(rel_path)
+        for root, directories, files in os.walk(project_root):
+            directories[:] = [d for d in directories if d not in project.ignore_list]
+            print("Walking through directory:", root, "with directories:", directories, "and files:", files)
+            for file_name in files:
+                if file_name in project.ignore_list:
+                    print(f"Ignoring file: {file_name} in {root}")
+                    continue
+                full_path = os.path.join(root, file_name)
+                rel_path = os.path.relpath(full_path, project_root)
+                if rel_path not in existing_files_by_path:
+                    new_files.append(rel_path)
+                else:
+                    existing_file = existing_files_by_path[rel_path]
+                    current_file_hash = hashlib.sha256(open(full_path, 'rb').read()).hexdigest()
+                    if existing_file.content_hash != current_file_hash:
+                        updated_files.append(existing_file)
+                    deleted_files.remove(rel_path)
 
-                for directory in directories:
-                    if directory in project.ignore_list:
-                        continue
-                    full_dir_path = os.path.join(root, directory)
-                    traverse_directory(full_dir_path)
-        
-        traverse_directory(project_root)
         # Index new files
         new_entities: List[Entity] = []
         for file_path in new_files:
             file_entities = Entity.generate_entities_at_file_path(project, file_path)
             new_entities.extend(file_entities)
 
+        print(f"New files: {len(new_files)}, Updated files: {len(updated_files)}, Deleted files: {len(deleted_files)}")
         # Index updated files
         # Hard updated entities are those that actually have a change in content
         # Soft updated entities are those that have a change in start/end positions but not content
@@ -123,6 +119,8 @@ class ProjectUtil:
 
         deleted_entities.delete()
 
+        print(f"Created entities: {len(created_entities)}, Hard updated entities: {len(hard_updated_entities)}, Soft updated entities: {len(soft_updated_entities)}, Deleted entities: {len(deleted_entities)}")
+
         FileMetadata.generate_metadata_for_project(project)
 
         # Of the updated entities, we need to regenerate their references
@@ -170,7 +168,11 @@ class ProjectUtil:
         untouched_top_level_entities = Entity.get_top_level_entities(project).exclude(pk__in=[entity.pk for entity in hard_updated_entities + created_entities])
         untouched_top_level_entities_id_set = set(untouched_top_level_entities.values_list('pk', flat=True))
 
-        await project.rollup_graph(untouched_top_level_entities_id_set)
+        level = 0
+        rolled_up = await project.rollup_graph(level, untouched_top_level_entities_id_set)
+        while rolled_up:
+            level += 1
+            rolled_up = await project.rollup_graph(level)
 
 
 
