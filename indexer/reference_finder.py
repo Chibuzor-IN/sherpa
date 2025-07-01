@@ -49,7 +49,7 @@ class LSPWorker:
           stderr=subprocess.PIPE,
       )
       json_rpc_endpoint = JsonRpcEndpoint(self.process.stdin, self.process.stdout)
-      lsp_endpoint = LspEndpoint(json_rpc_endpoint)
+      lsp_endpoint = LspEndpoint(json_rpc_endpoint, timeout=5)
       self.lsp_client = LspClient(lsp_endpoint)
       root_uri = f"file://{root_path}"
       workspace_folders = [{'name': project_name, 'uri': root_uri}]
