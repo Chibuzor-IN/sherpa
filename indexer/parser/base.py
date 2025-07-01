@@ -242,7 +242,7 @@ class TreeSitterParser:
         identifier_captures = self.identifier_query.matches(tree.root_node)
         identifier_capture_dicts = [capture[1] for capture in identifier_captures]
         block_identifiers = [
-            (identifier['identifier.name'][0].text.decode("utf-8"), identifier["interface.name"][0].start_point[0], identifier["interface.name"][0].start_point[1]) 
+            (identifier['identifier.name'][0].text.decode("utf-8"), identifier["identifier.name"][0].start_point[0], identifier["identifier.name"][0].start_point[1]) 
             for identifier in identifier_capture_dicts
         ]
 
