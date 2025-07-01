@@ -104,6 +104,16 @@ class ProjectUtil:
         # Clear out deleted files
         deleted_file_metadata = FileMetadata.objects.filter(project=project, file_path__in=deleted_files)
         deleted_file_metadata.delete()
+        
+        affected_level_zero_entity_ids = {entity.pk for entity in hard_updated_entities + deleted_entities}
+        current_top_level_variable_entities = Entity.get_top_level_entities(project).filter(type=Entity.Type.VARIABLE)
+        created_variable_entity_files = current_top_level_variable_entities\
+                                                        .filter(id__in=[entity.pk for entity in created_entities if entity.type == Entity.Type.VARIABLE])\
+                                                        .values_list('file_path', flat=True)
+        affected_top_level_variable_entity_ids = set(current_top_level_variable_entities.filter(file_path__in=created_variable_entity_files).values_list('pk', flat=True))
+
+        affected_level_one_entities = Entity.objects.filter(project=project, level=1, child_entities__in=affected_level_zero_entity_ids + affected_top_level_variable_entity_ids).distinct()
+        affected_level_one_entities.delete()
 
         deleted_entities = Entity.objects.filter(project=project, file_path__in=deleted_files).union(Entity.objects.filter(project=project, pk__in=list(deleted_entitiy_ids)))
         deleted_entities.delete()
@@ -145,8 +155,18 @@ class ProjectUtil:
         await project.generate_references(reference_entities)
         await project.summarise_level_zero_entities()
 
-        # TODO
-        # - Reconstruct the higher level entities
+        # Reconstruct the higher level entities
+        # For now we'd just use a super simple algo and clear all the affected higher level entities
+        # and rerun the rollup process
+        # TODO: Optimise this later
+        gt_level_one_entities = Entity.objects.filter(project=project, level__gt=1)
+        gt_level_one_entities.delete()
+
+        untouched_top_level_entities = Entity.get_top_level_entities(project).exclude(pk__in=[entity.pk for entity in hard_updated_entities + created_entities])
+        untouched_top_level_entities_id_set = set(untouched_top_level_entities.values_list('pk', flat=True))
+
+        await project.rollup_graph(untouched_top_level_entities_id_set)
+
 
 
     
