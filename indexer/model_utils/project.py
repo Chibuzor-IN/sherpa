@@ -48,6 +48,7 @@ class ProjectUtil:
                     full_dir_path = os.path.join(root, directory)
                     traverse_directory(full_dir_path)
         
+        traverse_directory(project_root)
         # Index new files
         new_entities: List[Entity] = []
         for file_path in new_files:
