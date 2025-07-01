@@ -6,7 +6,7 @@ import leidenalg as la
 import os
 
 from datetime import datetime
-from typing import Dict, Iterable, List, Optional, Tuple, cast
+from typing import Dict, Iterable, List, Optional, Set, Tuple, cast
 
 from django.conf import settings
 from django.db import models
@@ -263,7 +263,7 @@ class Project(models.Model):
 
         return True
     
-    async def nesting_wise_rollup(self) -> bool:
+    async def nesting_wise_rollup(self, ignore_id_set: Optional[Set[int]]=None) -> bool:
       # Here, we want to rollup the base level entities into higher level entities
       # and this will be based on the nesting of the entities i.e
       # - classes/methods/variables etc inside classes/functions get collapsed into the containing entity
@@ -273,12 +273,16 @@ class Project(models.Model):
       semaphore = asyncio.Semaphore(40)
       semaphored_parse_partition = semaphored_routine(semaphore, self.parse_partition)
       all_tasks = []
+      entities_to_ignore = ignore_id_set or set()
       for file_path in all_file_paths:
           top_level_file_entities = Entity.get_top_level_entities_in_file(self, file_path)
           variable_entities = top_level_file_entities.filter(type=Entity.Type.VARIABLE)
-          other_entities = top_level_file_entities.exclude(type=Entity.Type.VARIABLE)
+          filtered_variable_entities = variable_entities.exclude(id__in=entities_to_ignore)
+          other_entities = top_level_file_entities.exclude(type=Entity.Type.VARIABLE, id__in=entities_to_ignore)
 
-          if variable_entities.exists():
+          if filtered_variable_entities.exists():
+              # We are using the variable_entities not the filtered_variable_entities here
+              # because we are checking that 
               variable_entity_ids = list(variable_entities.values_list('id', flat=True))
               all_tasks.append(asyncio.create_task(semaphored_parse_partition(variable_entity_ids, 0)))
           
@@ -305,9 +309,9 @@ class Project(models.Model):
 
       return True
 
-    async def rollup_graph(self, level: int) -> bool:
+    async def rollup_graph(self, level: int, ignore_id_set: Optional[Set[int]]=None) -> bool:
         if level == 0:
-            return await self.nesting_wise_rollup()
+            return await self.nesting_wise_rollup(ignore_id_set)
         
         return await self.partition_wise_rollup(level)
     
@@ -430,6 +434,26 @@ class Entity(models.Model):
         self.description_summary = await LLM.summarise_entity_description(self.description)
         
         return self
+    
+    @staticmethod
+    def get_top_level_entities(project: Project) -> QuerySet['Entity']:
+        all_entities = Entity.objects.filter(
+            project=project
+        )
+
+        nested_subquery = all_entities.filter(
+            start_line__lt=OuterRef('start_line'),
+            end_line__gte=OuterRef('end_line'),
+            file_path=OuterRef('file_path'),
+        )
+
+        top_level_entities = all_entities.annotate(
+            is_nested=Exists(nested_subquery)
+        ).filter(
+            is_nested=False
+        ).order_by("start_line")
+
+        return top_level_entities
 
     @staticmethod
     def get_top_level_entities_in_file(project: Project, file_path: str) -> QuerySet['Entity']:
