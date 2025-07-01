@@ -23,7 +23,7 @@ class ProjectUtil:
         deleted_files = set(existing_files_by_path.keys())
         updated_files: List[FileMetadata] = []
 
-        def traverse_directory(root_dir):
+        def traverse_directory(root_dir: str):
             for root, directories, files in os.walk(root_dir):
                 for file_name in files:
                     if file_name in project.ignore_list:

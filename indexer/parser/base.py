@@ -231,7 +231,7 @@ class TreeSitterParser:
                 
         return data
 
-    async def get_referenced_entities_in_block(self, reference_finder: ReferenceFinder, block_start_line_idx: int, block_end_line_idx: int) -> List[Tuple[str, int]]:
+    async def get_referenced_entities_in_block(self, reference_finder: ReferenceFinder, block_start_line_idx: int, block_end_line_idx: int) -> List[Tuple[str, int] | None]:
         """
         Get all the entities that are referenced within a block of code.
         The block is defined by the start and end line indices.

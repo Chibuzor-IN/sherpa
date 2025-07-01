@@ -278,7 +278,7 @@ class TypescriptParser(BaseTypescriptParser):
     function_query = TS_LANGUAGE.query(BaseTypescriptParser.function_query_str)
     top_level_variable_query = TS_LANGUAGE.query(BaseTypescriptParser.top_level_variable_query_str)
     interface_query = TS_LANGUAGE.query(BaseTypescriptParser.interface_query_str)
-    identifier_query = JS_LANGUAGE.query(BaseTypescriptParser.identifier_query_str)
+    identifier_query = TS_LANGUAGE.query(BaseTypescriptParser.identifier_query_str)
 
 class JSXParser(JavascriptParser):
   pass
@@ -289,4 +289,4 @@ class TSXParser(TypescriptParser):
     function_query = TSX_LANGUAGE.query(BaseTypescriptParser.function_query_str)
     top_level_variable_query = TSX_LANGUAGE.query(BaseTypescriptParser.top_level_variable_query_str)
     interface_query = TSX_LANGUAGE.query(BaseTypescriptParser.interface_query_str)
-    identifier_query = JS_LANGUAGE.query(BaseTypescriptParser.identifier_query_str)
+    identifier_query = TSX_LANGUAGE.query(BaseTypescriptParser.identifier_query_str)
