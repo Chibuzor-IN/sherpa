@@ -23,6 +23,7 @@ cairocffi==1.7.1
 catalogue==2.0.10
 certifi==2024.12.14
 cffi==1.17.1
+cfgv==3.4.0
 charset-normalizer==3.4.1
 click==8.1.8
 cloudpathlib==0.21.0
@@ -35,6 +36,7 @@ cymem==2.0.11
 debugpy==1.8.14
 deprecation==2.1.0
 devtools==0.12.2
+distlib==0.3.9
 distro==1.9.0
 Django==5.1.5
 django-background-tasks==1.2.8
@@ -43,6 +45,7 @@ djangorestframework==3.15.2
 docstring-to-markdown==0.17
 environs==11.2.1
 executing==2.2.0
+filelock==3.18.0
 fnllm==0.0.10
 fonttools==4.55.6
 future==1.0.0
@@ -55,6 +58,7 @@ httpcore==1.0.7
 httpx==0.28.1
 hyperlink==21.0.0
 hyppo==0.4.0
+identify==2.6.12
 idna==3.10
 igraph==0.11.8
 importlib_metadata==8.7.0
@@ -85,6 +89,7 @@ mypy==1.15.0
 mypy_extensions==1.1.0
 networkx==3.4.2
 nltk==3.9.1
+nodeenv==1.9.1
 numba==0.61.0
 numpy==1.26.4
 ollama==0.4.7
@@ -96,9 +101,11 @@ parso==0.8.4
 patsy==1.0.1
 pgvector==0.3.6
 pillow==11.1.0
+platformdirs==4.3.8
 pluggy==1.6.0
 portalocker==2.10.1
 POT==0.9.5
+pre_commit==4.2.0
 preshed==3.0.9
 psycopg==3.2.7
 psycopg-pool==3.2.6
@@ -162,6 +169,7 @@ ujson==5.10.0
 umap-learn==0.5.7
 urllib3==2.3.0
 uvicorn==0.34.2
+virtualenv==20.31.2
 wasabi==1.1.3
 weasel==0.4.1
 wrapt==1.17.2
