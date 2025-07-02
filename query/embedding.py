@@ -25,6 +25,7 @@ from graphrag.query.llm.oai.typing import (
 
 from indexer.llm import LLM
 
+
 class TextEmbedding(OpenAIEmbedding):
     """Wrapper for OpenAI Embedding models."""
 
@@ -68,7 +69,6 @@ class TextEmbedding(OpenAIEmbedding):
             # TODO: why not just throw in this case?
             return ([], 0)
 
-
     async def _aembed_with_retry(
         self, text: str | tuple, **kwargs: Any
     ) -> tuple[list[float], int]:
@@ -93,4 +93,3 @@ class TextEmbedding(OpenAIEmbedding):
         else:
             # TODO: why not just throw in this case?
             return ([], 0)
-        

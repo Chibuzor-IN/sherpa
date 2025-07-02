@@ -4,20 +4,31 @@ from django.db import migrations, models
 
 
 class Migration(migrations.Migration):
-
     dependencies = [
-        ('indexer', '0009_reference_description_alter_reference_type'),
+        ("indexer", "0009_reference_description_alter_reference_type"),
     ]
 
     operations = [
         migrations.AddField(
-            model_name='entity',
-            name='entities',
-            field=models.ManyToManyField(related_name='parent_entities', to='indexer.entity'),
+            model_name="entity",
+            name="entities",
+            field=models.ManyToManyField(
+                related_name="parent_entities", to="indexer.entity"
+            ),
         ),
         migrations.AlterField(
-            model_name='entity',
-            name='type',
-            field=models.CharField(choices=[('function', 'Function'), ('class', 'Class'), ('variable', 'Variable'), ('import_block', 'Import Block'), ('code_block', 'Code Block'), ('higher_level_entity', 'Higher Level Entity')], max_length=20),
+            model_name="entity",
+            name="type",
+            field=models.CharField(
+                choices=[
+                    ("function", "Function"),
+                    ("class", "Class"),
+                    ("variable", "Variable"),
+                    ("import_block", "Import Block"),
+                    ("code_block", "Code Block"),
+                    ("higher_level_entity", "Higher Level Entity"),
+                ],
+                max_length=20,
+            ),
         ),
     ]

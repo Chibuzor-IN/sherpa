@@ -4,20 +4,19 @@ from django.db import migrations, models
 
 
 class Migration(migrations.Migration):
-
     dependencies = [
-        ('indexer', '0021_alter_reference_type'),
+        ("indexer", "0021_alter_reference_type"),
     ]
 
     operations = [
         migrations.AddField(
-            model_name='reference',
-            name='file_path',
+            model_name="reference",
+            name="file_path",
             field=models.CharField(max_length=4096, null=True),
         ),
         migrations.AddField(
-            model_name='reference',
-            name='start_line',
+            model_name="reference",
+            name="start_line",
             field=models.IntegerField(null=True),
         ),
     ]

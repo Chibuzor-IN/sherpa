@@ -5,11 +5,11 @@ from indexer.parser.python import PythonParser
 
 class DynamicParserSelector:
     extension_parser_map = {
-        'py': PythonParser,
-        'js': JSXParser,
-        'ts': TSXParser,
-        'jsx': JSXParser,
-        'tsx': TSXParser,
+        "py": PythonParser,
+        "js": JSXParser,
+        "ts": TSXParser,
+        "jsx": JSXParser,
+        "tsx": TSXParser,
     }
 
     parser_class = None
@@ -20,14 +20,14 @@ class DynamicParserSelector:
         parser_class = cls.extension_parser_map.get(extension, None)
         if not parser_class:
             return None
-        
+
         return parser_class(file_full_path)
 
     @classmethod
     def get_extension(cls, file_full_path: str):
-        return file_full_path.split('.')[-1]
-    
+        return file_full_path.split(".")[-1]
+
     @classmethod
     def is_supported_extension(cls, file_full_path: str):
-        extension = file_full_path.split('.')[-1]
+        extension = file_full_path.split(".")[-1]
         return extension in cls.extension_parser_map

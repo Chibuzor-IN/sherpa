@@ -4,20 +4,25 @@ from django.db import migrations, models
 
 
 class Migration(migrations.Migration):
-
     dependencies = [
-        ('indexer', '0004_reference_type'),
+        ("indexer", "0004_reference_type"),
     ]
 
     operations = [
         migrations.AddField(
-            model_name='reference',
-            name='metadata',
+            model_name="reference",
+            name="metadata",
             field=models.JSONField(null=True),
         ),
         migrations.AlterField(
-            model_name='reference',
-            name='type',
-            field=models.IntegerField(choices=[(0, 'Class Method'), (1, 'Class Inheritance'), (2, 'Function Param')]),
+            model_name="reference",
+            name="type",
+            field=models.IntegerField(
+                choices=[
+                    (0, "Class Method"),
+                    (1, "Class Inheritance"),
+                    (2, "Function Param"),
+                ]
+            ),
         ),
     ]

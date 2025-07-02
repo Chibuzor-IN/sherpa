@@ -5,15 +5,14 @@ from django.db import migrations, models
 
 
 class Migration(migrations.Migration):
-
     dependencies = [
-        ('indexer', '0022_reference_file_path_reference_start_line'),
+        ("indexer", "0022_reference_file_path_reference_start_line"),
     ]
 
     operations = [
         migrations.AddField(
-            model_name='project',
-            name='ignore_list',
+            model_name="project",
+            name="ignore_list",
             field=models.JSONField(default=indexer.models.default_ignore_list_callable),
         ),
     ]

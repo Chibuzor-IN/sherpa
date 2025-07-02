@@ -1,4 +1,3 @@
-
 from typing import Any
 from graphrag.model.types import TextEmbedder
 from graphrag.vector_stores.base import (
@@ -8,11 +7,12 @@ from graphrag.vector_stores.base import (
 )
 
 
-from pgvector.django import CosineDistance # type: ignore
+from pgvector.django import CosineDistance  # type: ignore
 
 from indexer.models import Project
 from indexer.parser.base import TreeSitterParser
 from indexer.parser.selector import DynamicParserSelector
+
 
 class VectorStore(BaseVectorStore):
     def __init__(self, *args, **kwargs):
@@ -21,32 +21,36 @@ class VectorStore(BaseVectorStore):
         self.entities = self.project.entities.filter(level=0)
         self.id_filter_list = []
         self.parsers = {}
-    
+
     def _get_parser_for_entity(self, entity_id: int) -> TreeSitterParser:
         entity = self.project.entities.get(id=entity_id)
-        parser = self.parsers.get(entity.full_path, DynamicParserSelector.select_parser(entity.full_path))
+        parser = self.parsers.get(
+            entity.full_path, DynamicParserSelector.select_parser(entity.full_path)
+        )
         self.parsers[entity.full_path] = parser
 
         return parser
-    
+
     def connect(self, **kwargs: Any) -> None:
         """Connect to vector storage."""
         raise NotImplementedError
-    
-    def load_documents(
-        self, _documents: list[Any], _overwrite: bool = True
-    ) -> None:
+
+    def load_documents(self, _documents: list[Any], _overwrite: bool = True) -> None:
         """Load documents into the vector-store."""
         raise NotImplementedError
-    
+
     def similarity_search_by_vector(
         self, query_embedding: list[float], k: int = 10, **kwargs: Any
     ) -> list[VectorStoreSearchResult]:
         """Perform ANN search by vector."""
-        candidate_entities = self.entities.filter(id__in=self.id_filter_list) if self.id_filter_list else self.entities
+        candidate_entities = (
+            self.entities.filter(id__in=self.id_filter_list)
+            if self.id_filter_list
+            else self.entities
+        )
         top_k_relevant_entities = candidate_entities.annotate(
-            distance=CosineDistance('description_embedding', query_embedding)
-        ).order_by('distance')[:k]
+            distance=CosineDistance("description_embedding", query_embedding)
+        ).order_by("distance")[:k]
 
         result = []
         for entity in top_k_relevant_entities:
@@ -62,7 +66,7 @@ class VectorStore(BaseVectorStore):
                 score=1 - abs(entity.distance),
             )
             result.append(entity_result)
-        
+
         return result
 
     def similarity_search_by_text(
@@ -84,6 +88,11 @@ class VectorStore(BaseVectorStore):
         if entity:
             parser = self._get_parser_for_entity(entity.id)
             text = parser.get_lines(entity.start_line, entity.end_line)
-            return VectorStoreDocument(id=id, text=text, vector=entity.description_embedding.tolist(), attributes={"type": entity.type})
-    
+            return VectorStoreDocument(
+                id=id,
+                text=text,
+                vector=entity.description_embedding.tolist(),
+                attributes={"type": entity.type},
+            )
+
         return VectorStoreDocument(id=id, text=None, vector=None)

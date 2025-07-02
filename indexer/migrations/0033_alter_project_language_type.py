@@ -4,15 +4,24 @@ from django.db import migrations, models
 
 
 class Migration(migrations.Migration):
-
     dependencies = [
-        ('indexer', '0032_entity_start_col_project_language_type'),
+        ("indexer", "0032_entity_start_col_project_language_type"),
     ]
 
     operations = [
         migrations.AlterField(
-            model_name='project',
-            name='language_type',
-            field=models.CharField(choices=[('py', 'Python'), ('js', 'JavaScript'), ('ts', 'TypeScript'), ('tsx', 'TypeScript React'), ('jsx', 'JavaScript React')], default='py', max_length=200),
+            model_name="project",
+            name="language_type",
+            field=models.CharField(
+                choices=[
+                    ("py", "Python"),
+                    ("js", "JavaScript"),
+                    ("ts", "TypeScript"),
+                    ("tsx", "TypeScript React"),
+                    ("jsx", "JavaScript React"),
+                ],
+                default="py",
+                max_length=200,
+            ),
         ),
     ]

@@ -4,15 +4,31 @@ from django.db import migrations, models
 
 
 class Migration(migrations.Migration):
-
     dependencies = [
-        ('indexer', '0018_alter_entity_description_embedding_and_more'),
+        ("indexer", "0018_alter_entity_description_embedding_and_more"),
     ]
 
     operations = [
         migrations.AlterField(
-            model_name='reference',
-            name='type',
-            field=models.CharField(choices=[('class_method', 'Class Method'), ('class_composition', 'Class Composition'), ('type_annotation', 'Type Annotation'), ('class_attribute_reference', 'Class Attribute Reference'), ('metaclass_reference', 'Metaclass Reference'), ('class_variable', 'Class Variable'), ('nested_entity', 'Nested Entity'), ('class_inheritance', 'Class Inheritance'), ('function_param', 'Function Param'), ('entity_reference', 'Entity Reference'), ('static_method_call', 'Static Method Call'), ('function_call', 'Function Call'), ('decorator', 'Decorator')], max_length=40),
+            model_name="reference",
+            name="type",
+            field=models.CharField(
+                choices=[
+                    ("class_method", "Class Method"),
+                    ("class_composition", "Class Composition"),
+                    ("type_annotation", "Type Annotation"),
+                    ("class_attribute_reference", "Class Attribute Reference"),
+                    ("metaclass_reference", "Metaclass Reference"),
+                    ("class_variable", "Class Variable"),
+                    ("nested_entity", "Nested Entity"),
+                    ("class_inheritance", "Class Inheritance"),
+                    ("function_param", "Function Param"),
+                    ("entity_reference", "Entity Reference"),
+                    ("static_method_call", "Static Method Call"),
+                    ("function_call", "Function Call"),
+                    ("decorator", "Decorator"),
+                ],
+                max_length=40,
+            ),
         ),
     ]

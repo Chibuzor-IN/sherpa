@@ -6,11 +6,8 @@ from pgvector.django import VectorExtension
 
 
 class Migration(migrations.Migration):
-
     dependencies = [
-        ('indexer', '0014_entity_description_summary'),
+        ("indexer", "0014_entity_description_summary"),
     ]
 
-    operations = [
-        VectorExtension()
-    ]
+    operations = [VectorExtension()]

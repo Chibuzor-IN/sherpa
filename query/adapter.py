@@ -1,4 +1,3 @@
-
 from graphrag.model.community import Community as GraphRAGCommunity
 from graphrag.model.community_report import CommunityReport as GraphRAGCommunityReport
 from graphrag.model.entity import Entity as GraphRAGEntity
@@ -8,13 +7,16 @@ from graphrag.model.text_unit import TextUnit as GraphRAGTextUnit
 from indexer.models import Project, Reference
 from indexer.parser.selector import DynamicParserSelector
 
+
 class GraphRAGAdapter:
     def generate_text_units(self, project: Project) -> list[GraphRAGTextUnit]:
         project_entities = project.entities.filter(level=0)
         rag_text_units = []
         parsers = {}
         for entity in project_entities:
-            parser = parsers.get(entity.full_path, DynamicParserSelector.select_parser(entity.full_path))
+            parser = parsers.get(
+                entity.full_path, DynamicParserSelector.select_parser(entity.full_path)
+            )
             parsers[entity.full_path] = parser
 
             text_unit = GraphRAGTextUnit.from_dict(
@@ -27,7 +29,7 @@ class GraphRAGAdapter:
             rag_text_units.append(text_unit)
 
         return rag_text_units
-    
+
     def generate_rag_entities(self, project: Project) -> list[GraphRAGEntity]:
         base_project_entities = project.entities.filter(level=0)
         rag_entities = []
@@ -75,7 +77,9 @@ class GraphRAGAdapter:
                 },
                 short_id_key="id",
             )
-            rag_relationship.description_embedding = relationship.description_embedding.tolist()
+            rag_relationship.description_embedding = (
+                relationship.description_embedding.tolist()
+            )
             rag_relationships.append(rag_relationship)
 
         return rag_relationships
@@ -88,7 +92,6 @@ class GraphRAGAdapter:
         rag_community_reports = []
 
         for community in communities:
-
             community_entities = list(
                 community.child_entities.all().values_list("id", flat=True)
             )
@@ -116,12 +119,14 @@ class GraphRAGAdapter:
                     "community": str(community.id),
                     "summary": community.description_summary,
                     "full_content": community.description,
-                    "rank": 1
+                    "rank": 1,
                 },
                 title_key="name",
                 short_id_key="id",
             )
-            community_report.full_content_embedding = community.description_embedding.tolist()
+            community_report.full_content_embedding = (
+                community.description_embedding.tolist()
+            )
             rag_community_reports.append(community_report)
 
         return rag_communities, rag_community_reports

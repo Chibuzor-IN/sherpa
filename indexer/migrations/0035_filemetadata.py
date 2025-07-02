@@ -5,23 +5,37 @@ from django.db import migrations, models
 
 
 class Migration(migrations.Migration):
-
     dependencies = [
-        ('indexer', '0034_alter_entity_description_alter_reference_description'),
+        ("indexer", "0034_alter_entity_description_alter_reference_description"),
     ]
 
     operations = [
         migrations.CreateModel(
-            name='FileMetadata',
+            name="FileMetadata",
             fields=[
-                ('id', models.BigAutoField(auto_created=True, primary_key=True, serialize=False, verbose_name='ID')),
-                ('file_path', models.CharField(max_length=4096)),
-                ('last_modified', models.DateTimeField()),
-                ('content_hash', models.CharField(max_length=64, null=True)),
-                ('project', models.ForeignKey(on_delete=django.db.models.deletion.CASCADE, related_name='file_metadata', to='indexer.project')),
+                (
+                    "id",
+                    models.BigAutoField(
+                        auto_created=True,
+                        primary_key=True,
+                        serialize=False,
+                        verbose_name="ID",
+                    ),
+                ),
+                ("file_path", models.CharField(max_length=4096)),
+                ("last_modified", models.DateTimeField()),
+                ("content_hash", models.CharField(max_length=64, null=True)),
+                (
+                    "project",
+                    models.ForeignKey(
+                        on_delete=django.db.models.deletion.CASCADE,
+                        related_name="file_metadata",
+                        to="indexer.project",
+                    ),
+                ),
             ],
             options={
-                'unique_together': {('project', 'file_path')},
+                "unique_together": {("project", "file_path")},
             },
         ),
     ]

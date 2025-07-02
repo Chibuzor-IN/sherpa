@@ -12,17 +12,24 @@ from django.conf import settings
 from django.db import models
 from django.db.models import Q, OuterRef, Exists, QuerySet
 
-from pgvector.django import VectorField # type: ignore
+from pgvector.django import VectorField  # type: ignore
 
 from indexer.constants import ReferenceTypeChoices
 from indexer.llm import LLM
 from indexer.parser.base import TreeSitterParser
 from indexer.parser.selector import DynamicParserSelector
 from indexer.reference_finder import ReferenceFinder
-from indexer.utils import asyncify_iter, compute_resolution_param, hexify_string, semaphored_routine
+from indexer.utils import (
+    asyncify_iter,
+    compute_resolution_param,
+    hexify_string,
+    semaphored_routine,
+)
+
 
 def default_ignore_list_callable():
     return ["__pycache__", ".git", "migrations", "env", "node_modules"]
+
 
 class Project(models.Model):
     name = models.CharField(max_length=255)
@@ -31,14 +38,18 @@ class Project(models.Model):
     git_origin_digest = models.CharField(max_length=4096, null=True)
 
     class LanguageTypeChoices(models.TextChoices):
-        PYTHON = 'py', 'Python'
-        JAVASCRIPT = 'js', 'JavaScript'
-        TYPESCRIPT = 'ts', 'TypeScript'
-        TSX = 'tsx', 'TypeScript React'
-        JSX = 'jsx', 'JavaScript React'
+        PYTHON = "py", "Python"
+        JAVASCRIPT = "js", "JavaScript"
+        TYPESCRIPT = "ts", "TypeScript"
+        TSX = "tsx", "TypeScript React"
+        JSX = "jsx", "JavaScript React"
 
-    language_type = models.CharField(max_length=200, choices=LanguageTypeChoices.choices, default=LanguageTypeChoices.PYTHON)
-    
+    language_type = models.CharField(
+        max_length=200,
+        choices=LanguageTypeChoices.choices,
+        default=LanguageTypeChoices.PYTHON,
+    )
+
     parser_map = dict()
     reference_finder = None
 
@@ -46,8 +57,10 @@ class Project(models.Model):
         """
         Initialize the reference finder for the project.
         """
-        self.reference_finder = ReferenceFinder(self.name, self.root_dir, self.language_type)
-        self.dry_parse_folder('')
+        self.reference_finder = ReferenceFinder(
+            self.name, self.root_dir, self.language_type
+        )
+        self.dry_parse_folder("")
 
     async def parse_project(self):
         """
@@ -56,46 +69,60 @@ class Project(models.Model):
         self.init_reference_finder()
         # time the parsing process
         start_time = time.perf_counter()
-        generated_entities = self.parse_folder('')
+        generated_entities = self.parse_folder("")
         Entity.objects.bulk_create(generated_entities)
         FileMetadata.generate_metadata_for_project(self)
         await self.summarise_level_zero_entities()
-        print('PARSED FOLDERS AND FILES IN:', time.perf_counter() - start_time)
+        print("PARSED FOLDERS AND FILES IN:", time.perf_counter() - start_time)
         await self.generate_references()
-        print('GENERATED REFERENCES IN:', time.perf_counter() - start_time)
+        print("GENERATED REFERENCES IN:", time.perf_counter() - start_time)
 
         self.reference_finder.cleanup()
-        
+
         level = 0
         rolled_up = await self.rollup_graph(level)
         while rolled_up:
             level += 1
             rolled_up = await self.rollup_graph(level)
-        print('ROLLED UP GRAPH IN:', time.perf_counter() - start_time)
+        print("ROLLED UP GRAPH IN:", time.perf_counter() - start_time)
 
-        project_entity_ids = list(Entity.objects.filter(project=self).values_list('id', flat=True))
-        project_reference_ids = list(Reference.objects.filter(from_entity__project=self).values_list('id', flat=True))
+        project_entity_ids = list(
+            Entity.objects.filter(project=self).values_list("id", flat=True)
+        )
+        project_reference_ids = list(
+            Reference.objects.filter(from_entity__project=self).values_list(
+                "id", flat=True
+            )
+        )
 
         await Entity.batch_set_embedding_vectors(project_entity_ids)
         await Reference.batch_set_embedding_vectors(project_reference_ids)
-    
+
     async def summarise_level_zero_entities(self):
         level_zero_entities = Entity.objects.filter(project=self, level=0)
         semaphore = asyncio.Semaphore(100)
         tasks = []
         for entity in level_zero_entities:
-            semaphored_generate_descriptions = semaphored_routine(semaphore, entity.generate_descriptions)
+            semaphored_generate_descriptions = semaphored_routine(
+                semaphore, entity.generate_descriptions
+            )
             tasks.append(asyncio.create_task(semaphored_generate_descriptions()))
 
         updated_entities = await asyncio.gather(*tasks)
-        Entity.objects.bulk_update(updated_entities, ['description', 'description_summary'])
+        Entity.objects.bulk_update(
+            updated_entities, ["description", "description_summary"]
+        )
 
-    def parse_folder(self, folder_path) -> List['Entity']:
+    def parse_folder(self, folder_path) -> List["Entity"]:
         """
         Parse a folder and generate entities.
         """
         folder_full_path = os.path.join(self.root_dir, folder_path)
-        dir_items = [item for item in os.listdir(folder_full_path) if item not in self.ignore_list]
+        dir_items = [
+            item
+            for item in os.listdir(folder_full_path)
+            if item not in self.ignore_list
+        ]
 
         file_results = []
         folder_results = []
@@ -108,13 +135,13 @@ class Project(models.Model):
                 relative_path = os.path.relpath(item_path, self.root_dir)
                 full_path = os.path.join(self.root_dir, relative_path)
                 self.reference_finder.index_file(full_path)
-                file_results.append(Entity.generate_entities_at_file_path(self, relative_path))
+                file_results.append(
+                    Entity.generate_entities_at_file_path(self, relative_path)
+                )
 
         all_results = folder_results + file_results
         flattened_results = [
-            inner_item 
-            for outer_item in all_results 
-            for inner_item in outer_item
+            inner_item for outer_item in all_results for inner_item in outer_item
         ]
 
         return flattened_results
@@ -124,7 +151,11 @@ class Project(models.Model):
         Parse a folder and generate entities.
         """
         folder_full_path = os.path.join(self.root_dir, folder_path)
-        dir_items = [item for item in os.listdir(folder_full_path) if item not in self.ignore_list]
+        dir_items = [
+            item
+            for item in os.listdir(folder_full_path)
+            if item not in self.ignore_list
+        ]
 
         for item in dir_items:
             item_path = os.path.join(folder_full_path, item)
@@ -135,205 +166,297 @@ class Project(models.Model):
                 full_path = os.path.join(self.root_dir, relative_path)
                 self.reference_finder.index_file(full_path)
 
-    async def generate_references(self, entity_qs: Optional[Iterable['Entity']]=None):
-      entities = entity_qs or Entity.objects.filter(project=self)
-      references = Reference.objects.filter(from_entity__project=self)
+    async def generate_references(self, entity_qs: Optional[Iterable["Entity"]] = None):
+        entities = entity_qs or Entity.objects.filter(project=self)
+        references = Reference.objects.filter(from_entity__project=self)
 
-      entity_by_path_and_line = {(entity.file_path, entity.start_line): entity for entity in entities}
-      reference_map = {(reference.from_entity.name, reference.to_entity.name, reference.type, reference.start_line): reference for reference in references}
+        entity_by_path_and_line = {
+            (entity.file_path, entity.start_line): entity for entity in entities
+        }
+        reference_map = {
+            (
+                reference.from_entity.name,
+                reference.to_entity.name,
+                reference.type,
+                reference.start_line,
+            ): reference
+            for reference in references
+        }
 
-      tasks = []
-      semaphore = asyncio.Semaphore(200)
-      for entity in entities:
-          semaphored_generate_references = semaphored_routine(semaphore, entity.generate_references)
-          task = semaphored_generate_references(entity_by_path_and_line=entity_by_path_and_line, reference_map=reference_map, reference_finder=self.reference_finder)
-          tasks.append(asyncio.create_task(task))
-      
-      references = await asyncio.gather(*tasks) 
-      flattened_references = [
-          reference 
-          for entity_references in references 
-          for reference in entity_references
-      ]
-      created_references = Reference.objects.bulk_create(flattened_references)
-      
-      tasks = []
-      for reference in created_references:  
-          if not reference.description:
-              tasks.append(asyncio.create_task(reference.generate_description()))
-      
-      generated_references = await asyncio.gather(*tasks)
-      Reference.objects.bulk_update(generated_references, ['description'])
+        tasks = []
+        semaphore = asyncio.Semaphore(200)
+        for entity in entities:
+            semaphored_generate_references = semaphored_routine(
+                semaphore, entity.generate_references
+            )
+            task = semaphored_generate_references(
+                entity_by_path_and_line=entity_by_path_and_line,
+                reference_map=reference_map,
+                reference_finder=self.reference_finder,
+            )
+            tasks.append(asyncio.create_task(task))
+
+        references = await asyncio.gather(*tasks)
+        flattened_references = [
+            reference
+            for entity_references in references
+            for reference in entity_references
+        ]
+        created_references = Reference.objects.bulk_create(flattened_references)
+
+        tasks = []
+        for reference in created_references:
+            if not reference.description:
+                tasks.append(asyncio.create_task(reference.generate_description()))
+
+        generated_references = await asyncio.gather(*tasks)
+        Reference.objects.bulk_update(generated_references, ["description"])
 
     def level_to_graph(self, level: int):
         level_graph = igraph.Graph(directed=True)
         entities = Entity.objects.filter(project=self, level=level)
-        entity_ids = list(entities.values_list('id', flat=True))
+        entity_ids = list(entities.values_list("id", flat=True))
         entity_id_to_index_map = {}
         index_to_entity_id_map = {}
         for index, entity_id in enumerate(entity_ids):
             entity_id_to_index_map[entity_id] = index
             index_to_entity_id_map[index] = entity_id
-                                          
-        references = Reference.objects.filter(Q(from_entity__in=entity_ids) | Q(to_entity__in=entity_ids)).distinct()
-        reference_edge_pairs = [(entity_id_to_index_map[from_id], entity_id_to_index_map[to_id]) for (from_id, to_id) in references.values_list('from_entity_id', 'to_entity_id')]
+
+        references = Reference.objects.filter(
+            Q(from_entity__in=entity_ids) | Q(to_entity__in=entity_ids)
+        ).distinct()
+        reference_edge_pairs = [
+            (entity_id_to_index_map[from_id], entity_id_to_index_map[to_id])
+            for (from_id, to_id) in references.values_list(
+                "from_entity_id", "to_entity_id"
+            )
+        ]
         pair_weights = []
         for reference in references:
             pair_weights.append(reference.weight)
 
         level_graph.add_vertices(entity_ids)
         level_graph.add_edges(reference_edge_pairs)
-        level_graph.es['weight'] = pair_weights
+        level_graph.es["weight"] = pair_weights
 
         return {
-            'graph': level_graph,
-            'labels': [entity.name for entity in entities],
-            'entity_id_to_index_map': entity_id_to_index_map,
-            'index_to_entity_id_map': index_to_entity_id_map
+            "graph": level_graph,
+            "labels": [entity.name for entity in entities],
+            "entity_id_to_index_map": entity_id_to_index_map,
+            "index_to_entity_id_map": index_to_entity_id_map,
         }
 
-    async def parse_partition(self, entity_ids: List[int], level: int, community_name_override: Optional['str']=None, child_entities_override: Optional[QuerySet['Entity']]=None) -> 'Entity':
-          partition_entities = Entity.objects.filter(id__in=entity_ids)
-          partition_references = Reference.objects.filter(from_entity__in=entity_ids, to_entity__in=entity_ids).distinct()
-          reference_summaries_map = {}
-          for reference in partition_references:
-              if reference.from_entity_id not in reference_summaries_map:
-                  reference_summaries_map[reference.from_entity_id] = []
-              reference_summaries_map[reference.from_entity_id].append(reference.description)
+    async def parse_partition(
+        self,
+        entity_ids: List[int],
+        level: int,
+        community_name_override: Optional["str"] = None,
+        child_entities_override: Optional[QuerySet["Entity"]] = None,
+    ) -> "Entity":
+        partition_entities = Entity.objects.filter(id__in=entity_ids)
+        partition_references = Reference.objects.filter(
+            from_entity__in=entity_ids, to_entity__in=entity_ids
+        ).distinct()
+        reference_summaries_map = {}
+        for reference in partition_references:
+            if reference.from_entity_id not in reference_summaries_map:
+                reference_summaries_map[reference.from_entity_id] = []
+            reference_summaries_map[reference.from_entity_id].append(
+                reference.description
+            )
 
-          # We want to generate a text description for the community
-          # by concatenating the descriptions of the entities in the community and 
-          # the references between them.
-          # We then summarise the text description using the LLM and also name the community
-          # using the LLM
-          description = ""
-          for entity in partition_entities:
-              description += entity.summary
-              if entity.id in reference_summaries_map:
-                  description += "\nReferences:" + "\n".join(reference_summaries_map[entity.id])
-              description += "\n\n"
+        # We want to generate a text description for the community
+        # by concatenating the descriptions of the entities in the community and
+        # the references between them.
+        # We then summarise the text description using the LLM and also name the community
+        # using the LLM
+        description = ""
+        for entity in partition_entities:
+            description += entity.summary
+            if entity.id in reference_summaries_map:
+                description += "\nReferences:" + "\n".join(
+                    reference_summaries_map[entity.id]
+                )
+            description += "\n\n"
 
-          community_name, community_description = await LLM.summarise_community(description, is_higher_level=level > 0)
-          new_level = level + 1
-          community, _ = Entity.objects.get_or_create(
-              project=self,
-              name=community_name_override or community_name,
-              description=community_description,
-              description_summary=await LLM.summarise_entity_description(community_description),
-              level=new_level,
-              type=Entity.Type.HIGHER_LEVEL_ENTITY
-          )
-          child_entities = child_entities_override or partition_entities
-          community.child_entities.set(child_entities)
-          return community
-    
+        community_name, community_description = await LLM.summarise_community(
+            description, is_higher_level=level > 0
+        )
+        new_level = level + 1
+        community, _ = Entity.objects.get_or_create(
+            project=self,
+            name=community_name_override or community_name,
+            description=community_description,
+            description_summary=await LLM.summarise_entity_description(
+                community_description
+            ),
+            level=new_level,
+            type=Entity.Type.HIGHER_LEVEL_ENTITY,
+        )
+        child_entities = child_entities_override or partition_entities
+        community.child_entities.set(child_entities)
+        return community
+
     async def partition_wise_rollup(self, level: int) -> bool:
         # To rollup a graph, we need to detect communities in the graph
         # and then create a new entity for each community
         # by combining the entities in the community
 
         level_data = self.level_to_graph(level)
-        level_graph = level_data['graph']
-        index_to_entity_id_map = level_data['index_to_entity_id_map']
+        level_graph = level_data["graph"]
+        index_to_entity_id_map = level_data["index_to_entity_id_map"]
 
         node_count = level_graph.vcount()
-        
-        partitions = la.find_partition(level_graph, la.RBConfigurationVertexPartition, resolution_parameter=compute_resolution_param(node_count), weights="weight")
+
+        partitions = la.find_partition(
+            level_graph,
+            la.RBConfigurationVertexPartition,
+            resolution_parameter=compute_resolution_param(node_count),
+            weights="weight",
+        )
         if not partitions or len(partitions) == node_count:
             return False
-          
+
         partition_tasks = []
         for partition in partitions:
             entity_ids = [index_to_entity_id_map[index] for index in partition]
-            partition_tasks.append(asyncio.create_task(self.parse_partition(entity_ids, level)))
-        
+            partition_tasks.append(
+                asyncio.create_task(self.parse_partition(entity_ids, level))
+            )
+
         created_communities = cast(list[Entity], await asyncio.gather(*partition_tasks))
 
         tasks = []
         for community in created_communities:
             tasks.append(asyncio.create_task(community.generate_references()))
-        
+
         references = await asyncio.gather(*tasks)
         flattened_references = [
-            reference 
-            for entity_references in references 
+            reference
+            for entity_references in references
             for reference in entity_references
         ]
         Reference.objects.bulk_create(flattened_references)
 
         return True
-    
-    async def nesting_wise_rollup(self, ignore_id_set: Optional[Set[int]]=None) -> bool:
-      # Here, we want to rollup the base level entities into higher level entities
-      # and this will be based on the nesting of the entities i.e
-      # - classes/methods/variables etc inside classes/functions get collapsed into the containing entity
-      # - top level variables get grouped together based on the file they are in and named semantically based on the variables
-      all_file_paths = Entity.objects.filter(project=self, level=0).values_list('file_path', flat=True).distinct()
 
-      semaphore = asyncio.Semaphore(40)
-      semaphored_parse_partition = semaphored_routine(semaphore, self.parse_partition)
-      all_tasks = []
-      entities_to_ignore = ignore_id_set or set()
-      for file_path in all_file_paths:
-          top_level_file_entities = Entity.get_top_level_entities_in_file(self, file_path)
-          variable_entities = top_level_file_entities.filter(type=Entity.Type.VARIABLE)
-          filtered_variable_entities = variable_entities.exclude(id__in=entities_to_ignore)
-          other_entities = top_level_file_entities.exclude(type=Entity.Type.VARIABLE, id__in=entities_to_ignore)
+    async def nesting_wise_rollup(
+        self, ignore_id_set: Optional[Set[int]] = None
+    ) -> bool:
+        # Here, we want to rollup the base level entities into higher level entities
+        # and this will be based on the nesting of the entities i.e
+        # - classes/methods/variables etc inside classes/functions get collapsed into the containing entity
+        # - top level variables get grouped together based on the file they are in and named semantically based on the variables
+        all_file_paths = (
+            Entity.objects.filter(project=self, level=0)
+            .values_list("file_path", flat=True)
+            .distinct()
+        )
 
-          if filtered_variable_entities.exists():
-              # We are using the variable_entities not the filtered_variable_entities here
-              # because we are checking that 
-              variable_entity_ids = list(variable_entities.values_list('id', flat=True))
-              all_tasks.append(asyncio.create_task(semaphored_parse_partition(variable_entity_ids, 0)))
-          
-          for parent_entity in other_entities:
-              all_children = parent_entity.all_nested_entities
-              top_level_children = parent_entity.top_level_nested_entities
-              entitiy_ids = [parent_entity.id] + list(top_level_children.values_list('id', flat=True))
-              community_entity_ids = [parent_entity.id] + list(all_children.values_list('id', flat=True))
-              all_tasks.append(asyncio.create_task(semaphored_parse_partition(entitiy_ids, 0, child_entities_override=community_entity_ids)))
+        semaphore = asyncio.Semaphore(40)
+        semaphored_parse_partition = semaphored_routine(semaphore, self.parse_partition)
+        all_tasks = []
+        entities_to_ignore = ignore_id_set or set()
+        for file_path in all_file_paths:
+            top_level_file_entities = Entity.get_top_level_entities_in_file(
+                self, file_path
+            )
+            variable_entities = top_level_file_entities.filter(
+                type=Entity.Type.VARIABLE
+            )
+            filtered_variable_entities = variable_entities.exclude(
+                id__in=entities_to_ignore
+            )
+            other_entities = top_level_file_entities.exclude(
+                type=Entity.Type.VARIABLE, id__in=entities_to_ignore
+            )
 
-      created_communities = cast(list[Entity], await asyncio.gather(*all_tasks))
-      reference_tasks = []
-      for community in created_communities:
-          semaphored_generate_references = semaphored_routine(semaphore, community.generate_references)
-          reference_tasks.append(asyncio.create_task(semaphored_generate_references()))
-      
-      references = await asyncio.gather(*reference_tasks)
-      flattened_references = [
-          reference 
-          for entity_references in references 
-          for reference in entity_references
-      ]
-      Reference.objects.bulk_create(flattened_references)
+            if filtered_variable_entities.exists():
+                # We are using the variable_entities not the filtered_variable_entities here
+                # because we are checking that
+                variable_entity_ids = list(
+                    variable_entities.values_list("id", flat=True)
+                )
+                all_tasks.append(
+                    asyncio.create_task(
+                        semaphored_parse_partition(variable_entity_ids, 0)
+                    )
+                )
 
-      return True
+            for parent_entity in other_entities:
+                all_children = parent_entity.all_nested_entities
+                top_level_children = parent_entity.top_level_nested_entities
+                entitiy_ids = [parent_entity.id] + list(
+                    top_level_children.values_list("id", flat=True)
+                )
+                community_entity_ids = [parent_entity.id] + list(
+                    all_children.values_list("id", flat=True)
+                )
+                all_tasks.append(
+                    asyncio.create_task(
+                        semaphored_parse_partition(
+                            entitiy_ids, 0, child_entities_override=community_entity_ids
+                        )
+                    )
+                )
 
-    async def rollup_graph(self, level: int, ignore_id_set: Optional[Set[int]]=None) -> bool:
+        created_communities = cast(list[Entity], await asyncio.gather(*all_tasks))
+        reference_tasks = []
+        for community in created_communities:
+            semaphored_generate_references = semaphored_routine(
+                semaphore, community.generate_references
+            )
+            reference_tasks.append(
+                asyncio.create_task(semaphored_generate_references())
+            )
+
+        references = await asyncio.gather(*reference_tasks)
+        flattened_references = [
+            reference
+            for entity_references in references
+            for reference in entity_references
+        ]
+        Reference.objects.bulk_create(flattened_references)
+
+        return True
+
+    async def rollup_graph(
+        self, level: int, ignore_id_set: Optional[Set[int]] = None
+    ) -> bool:
         if level == 0:
             return await self.nesting_wise_rollup(ignore_id_set)
-        
+
         return await self.partition_wise_rollup(level)
-    
+
     def __str__(self):
         return self.name
 
+
 class ProjectVisibility(models.Model):
-    project = models.ForeignKey(Project, on_delete=models.CASCADE, related_name="visibilities")
-    user = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name="project_visibilities")
+    project = models.ForeignKey(
+        Project, on_delete=models.CASCADE, related_name="visibilities"
+    )
+    user = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.CASCADE,
+        related_name="project_visibilities",
+    )
 
     def __str__(self):
         return f"{self.user.username} can access {self.project.name}"
-    
+
+
 class UserAPIKey(models.Model):
-    user = models.OneToOneField(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name="api_key")
+    user = models.OneToOneField(
+        settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name="api_key"
+    )
     key_hash = models.CharField(max_length=255)
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
 
     def __str__(self):
         return f"API Key for {self.user.username}"
-    
+
     @staticmethod
     def generate_key(user):
         """
@@ -344,15 +467,22 @@ class UserAPIKey(models.Model):
         api_key = UserAPIKey.objects.create(user=user, key_hash=key_hash)
         return api_key, key
 
+
 class Entity(models.Model):
-    project = models.ForeignKey(Project, on_delete=models.CASCADE, related_name="entities")
+    project = models.ForeignKey(
+        Project, on_delete=models.CASCADE, related_name="entities"
+    )
     name = models.CharField(max_length=255)
     description = models.TextField(null=True)
     description_summary = models.TextField(null=True)
     level = models.IntegerField(default=0)
 
-    description_embedding = VectorField(dimensions=settings.EMBEDDING_VECTOR_SIZE, blank=True, null=True)
-    description_summary_embedding = VectorField(dimensions=settings.EMBEDDING_VECTOR_SIZE, blank=True, null=True)
+    description_embedding = VectorField(
+        dimensions=settings.EMBEDDING_VECTOR_SIZE, blank=True, null=True
+    )
+    description_summary_embedding = VectorField(
+        dimensions=settings.EMBEDDING_VECTOR_SIZE, blank=True, null=True
+    )
 
     # Level 0 entities are the ones that are directly parsed from the codebase
     # Level 0 properties
@@ -361,10 +491,12 @@ class Entity(models.Model):
     end_line = models.IntegerField(null=True)
     start_col = models.IntegerField(null=True)
     content_hash = models.CharField(max_length=64, null=True)
-    
+
     # Higher order entity properties
     # Consider switching to modelling this as a parent_entity relationship
-    child_entities = models.ManyToManyField('self', symmetrical=False, related_name='parent_entities')
+    child_entities = models.ManyToManyField(
+        "self", symmetrical=False, related_name="parent_entities"
+    )
 
     class Meta:
         verbose_name_plural = "Entities"
@@ -382,16 +514,20 @@ class Entity(models.Model):
     updated_at = models.DateTimeField(auto_now=True)
 
     def __str__(self):
-        return f"{self.type}: {self.name} ({self.file_path}:{self.start_line}-{self.end_line})" if self.level == 0 else f"{self.type}: {self.name}"
-    
+        return (
+            f"{self.type}: {self.name} ({self.file_path}:{self.start_line}-{self.end_line})"
+            if self.level == 0
+            else f"{self.type}: {self.name}"
+        )
+
     @property
     def summary(self):
         return f"{self.type}: {self.name}\n{self.description}"
-    
+
     @property
     def full_path(self):
         return os.path.join(self.project.root_dir, self.file_path)
-    
+
     @property
     def all_nested_entities(self):
         return Entity.objects.filter(
@@ -400,85 +536,91 @@ class Entity(models.Model):
             start_line__gt=self.start_line,
             end_line__lte=self.end_line,
         ).order_by("start_line")
-    
+
     @property
     def top_level_nested_entities(self):
-        # This gets the nested entities that are 
+        # This gets the nested entities that are
         # at the top level of the current entity
         nested_subquery = Entity.objects.filter(
             project=self.project,
             file_path=self.file_path,
-            start_line__lt=OuterRef('start_line'),
-            end_line__gte=OuterRef('end_line'),
+            start_line__lt=OuterRef("start_line"),
+            end_line__gte=OuterRef("end_line"),
             start_line__gt=self.start_line,
             end_line__lte=self.end_line,
         )
 
-        top_level_nested_entities = Entity.objects.filter(
-            project=self.project,
-            file_path=self.file_path,
-            start_line__gt=self.start_line,
-            end_line__lte=self.end_line,
-        ).annotate(
-            is_nested=Exists(nested_subquery)
-        ).filter(
-            is_nested=False
-        ).order_by("start_line")
+        top_level_nested_entities = (
+            Entity.objects.filter(
+                project=self.project,
+                file_path=self.file_path,
+                start_line__gt=self.start_line,
+                end_line__lte=self.end_line,
+            )
+            .annotate(is_nested=Exists(nested_subquery))
+            .filter(is_nested=False)
+            .order_by("start_line")
+        )
 
         return top_level_nested_entities
-    
+
     async def generate_descriptions(self):
         assert self.level == 0, "This method should only be called for level 0 entities"
         if self.description and self.description_summary:
             return self
-        definition_lines = DynamicParserSelector.select_parser(self.full_path).get_lines(self.start_line, self.end_line)
-        self.description = await LLM.summarise_entity(self.name, self.type, definition_lines) if not self.description else self.description
-        self.description_summary = await LLM.summarise_entity_description(self.description)
-        
-        return self
-    
-    @staticmethod
-    def get_top_level_entities(project: Project) -> QuerySet['Entity']:
-        all_entities = Entity.objects.filter(
-            project=project
+        definition_lines = DynamicParserSelector.select_parser(
+            self.full_path
+        ).get_lines(self.start_line, self.end_line)
+        self.description = (
+            await LLM.summarise_entity(self.name, self.type, definition_lines)
+            if not self.description
+            else self.description
         )
+        self.description_summary = await LLM.summarise_entity_description(
+            self.description
+        )
+
+        return self
+
+    @staticmethod
+    def get_top_level_entities(project: Project) -> QuerySet["Entity"]:
+        all_entities = Entity.objects.filter(project=project)
 
         nested_subquery = all_entities.filter(
-            start_line__lt=OuterRef('start_line'),
-            end_line__gte=OuterRef('end_line'),
-            file_path=OuterRef('file_path'),
+            start_line__lt=OuterRef("start_line"),
+            end_line__gte=OuterRef("end_line"),
+            file_path=OuterRef("file_path"),
         )
 
-        top_level_entities = all_entities.annotate(
-            is_nested=Exists(nested_subquery)
-        ).filter(
-            is_nested=False
-        ).order_by("start_line")
+        top_level_entities = (
+            all_entities.annotate(is_nested=Exists(nested_subquery))
+            .filter(is_nested=False)
+            .order_by("start_line")
+        )
 
         return top_level_entities
 
     @staticmethod
-    def get_top_level_entities_in_file(project: Project, file_path: str) -> QuerySet['Entity']:
-        file_entities = Entity.objects.filter(
-            project=project,
-            file_path=file_path
-        )
+    def get_top_level_entities_in_file(
+        project: Project, file_path: str
+    ) -> QuerySet["Entity"]:
+        file_entities = Entity.objects.filter(project=project, file_path=file_path)
 
         nested_subquery = file_entities.filter(
-            start_line__lt=OuterRef('start_line'),
-            end_line__gte=OuterRef('end_line'),
+            start_line__lt=OuterRef("start_line"),
+            end_line__gte=OuterRef("end_line"),
         )
 
-        top_level_entities_in_file = file_entities.annotate(
-            is_nested=Exists(nested_subquery)
-        ).filter(
-            is_nested=False
-        ).order_by("start_line")
+        top_level_entities_in_file = (
+            file_entities.annotate(is_nested=Exists(nested_subquery))
+            .filter(is_nested=False)
+            .order_by("start_line")
+        )
 
         return top_level_entities_in_file
 
     @staticmethod
-    def generate_entities_at_file_path(project, relative_file_path) -> List['Entity']:
+    def generate_entities_at_file_path(project, relative_file_path) -> List["Entity"]:
         """
         Generate entities for a given file path.
         """
@@ -488,50 +630,70 @@ class Entity(models.Model):
             print(f"Parser not found for file: {file_path}")
             return []
 
-        functions = [Entity(
-            project=project,
-            name=function['name'],
-            file_path=relative_file_path,
-            start_line=function['start_line'],
-            end_line=function['end_line'],
-            start_col=function['start_col'],
-            content_hash=hashlib.sha256(function['definition'].encode()).hexdigest(),
-            type=Entity.Type.FUNCTION
-        ) for function in parser.get_functions()]
+        functions = [
+            Entity(
+                project=project,
+                name=function["name"],
+                file_path=relative_file_path,
+                start_line=function["start_line"],
+                end_line=function["end_line"],
+                start_col=function["start_col"],
+                content_hash=hashlib.sha256(
+                    function["definition"].encode()
+                ).hexdigest(),
+                type=Entity.Type.FUNCTION,
+            )
+            for function in parser.get_functions()
+        ]
 
-        classes = [Entity(
-            project=project,
-            name=class_data['name'],
-            file_path=relative_file_path,
-            start_line=class_data['start_line'],
-            end_line=class_data['end_line'],
-            start_col=class_data['start_col'],
-            content_hash=hashlib.sha256(class_data['definition'].encode()).hexdigest(),
-            type=Entity.Type.CLASS
-        ) for class_data in parser.get_classes()]
+        classes = [
+            Entity(
+                project=project,
+                name=class_data["name"],
+                file_path=relative_file_path,
+                start_line=class_data["start_line"],
+                end_line=class_data["end_line"],
+                start_col=class_data["start_col"],
+                content_hash=hashlib.sha256(
+                    class_data["definition"].encode()
+                ).hexdigest(),
+                type=Entity.Type.CLASS,
+            )
+            for class_data in parser.get_classes()
+        ]
 
-        variables = [Entity(
-            project=project,
-            name=variable['name'],
-            file_path=relative_file_path,
-            start_line=variable['start_line'],
-            end_line=variable['end_line'],
-            start_col=variable['start_col'],
-            content_hash=hashlib.sha256(variable['definition'].encode()).hexdigest(),
-            type=Entity.Type.VARIABLE
-        ) for variable in parser.get_top_level_variables()]
+        variables = [
+            Entity(
+                project=project,
+                name=variable["name"],
+                file_path=relative_file_path,
+                start_line=variable["start_line"],
+                end_line=variable["end_line"],
+                start_col=variable["start_col"],
+                content_hash=hashlib.sha256(
+                    variable["definition"].encode()
+                ).hexdigest(),
+                type=Entity.Type.VARIABLE,
+            )
+            for variable in parser.get_top_level_variables()
+        ]
 
-        interfaces = [Entity(
-            project=project,
-            name=interface['name'],
-            file_path=relative_file_path,
-            start_line=interface['start_line'],
-            end_line=interface['end_line'],
-            start_col=interface['start_col'],
-            content_hash=hashlib.sha256(interface['definition'].encode()).hexdigest(),
-            type=Entity.Type.INTERFACE
-        ) for interface in parser.get_interfaces()]
-        
+        interfaces = [
+            Entity(
+                project=project,
+                name=interface["name"],
+                file_path=relative_file_path,
+                start_line=interface["start_line"],
+                end_line=interface["end_line"],
+                start_col=interface["start_col"],
+                content_hash=hashlib.sha256(
+                    interface["definition"].encode()
+                ).hexdigest(),
+                type=Entity.Type.INTERFACE,
+            )
+            for interface in parser.get_interfaces()
+        ]
+
         data = []
         data.extend(functions)
         data.extend(classes)
@@ -540,53 +702,75 @@ class Entity(models.Model):
 
         return data
 
-    async def generate_references_for_higher_level_entity(self) -> List['Reference']:
+    async def generate_references_for_higher_level_entity(self) -> List["Reference"]:
         # TODO: Optimize this method
         assert self.type == Entity.Type.HIGHER_LEVEL_ENTITY
-        other_entities = Entity.objects.filter(project=self.project, level=self.level).exclude(id=self.id)
-        references_out = Reference.objects.filter(from_entity__in=self.child_entities.all())
-        entities_referenced = references_out.values_list('to_entity', flat=True).distinct()
-        other_entities_with_references = other_entities.filter(child_entities__in=entities_referenced)
+        other_entities = Entity.objects.filter(
+            project=self.project, level=self.level
+        ).exclude(id=self.id)
+        references_out = Reference.objects.filter(
+            from_entity__in=self.child_entities.all()
+        )
+        entities_referenced = references_out.values_list(
+            "to_entity", flat=True
+        ).distinct()
+        other_entities_with_references = other_entities.filter(
+            child_entities__in=entities_referenced
+        )
 
         async def process_reference(other_entity, reference_list):
             serialized_reference_list = [
                 {
-                    'from_entity': reference.from_entity.name,
-                    'to_entity': reference.to_entity.name,
-                    'description': reference.description
-                } for reference in reference_list
+                    "from_entity": reference.from_entity.name,
+                    "to_entity": reference.to_entity.name,
+                    "description": reference.description,
+                }
+                for reference in reference_list
             ]
             summarised_reference = await LLM.summarise_reference_list_between_concepts(
-                {'name': self.name, 'description': self.description},
-                {'name': other_entity.name, 'description': other_entity.description}, 
-                serialized_reference_list
+                {"name": self.name, "description": self.description},
+                {"name": other_entity.name, "description": other_entity.description},
+                serialized_reference_list,
             )
-            return (other_entity, summarised_reference, sum([reference.weight for reference in reference_list]))
+            return (
+                other_entity,
+                summarised_reference,
+                sum([reference.weight for reference in reference_list]),
+            )
 
         tasks = []
         for other_entity in other_entities_with_references:
-            reference_list = Reference.objects.filter(from_entity__in=self.child_entities.all(), to_entity__in=other_entity.child_entities.all())
+            reference_list = Reference.objects.filter(
+                from_entity__in=self.child_entities.all(),
+                to_entity__in=other_entity.child_entities.all(),
+            )
             if not reference_list:
                 continue
-            tasks.append(asyncio.create_task(process_reference(other_entity, reference_list)))
-        
+            tasks.append(
+                asyncio.create_task(process_reference(other_entity, reference_list))
+            )
+
         results = await asyncio.gather(*tasks)
         references = []
         for other_entity, summarised_reference, weight in results:
-            references.append(Reference(
-                from_entity=self,
-                to_entity=other_entity,
-                type=ReferenceTypeChoices.ENTITY_REFERENCE,
-                description=summarised_reference,
-                weight=weight
-            ))
-        
+            references.append(
+                Reference(
+                    from_entity=self,
+                    to_entity=other_entity,
+                    type=ReferenceTypeChoices.ENTITY_REFERENCE,
+                    description=summarised_reference,
+                    weight=weight,
+                )
+            )
+
         return references
-    
-    async def generate_references(self, 
-                                  entity_by_path_and_line: Dict[Tuple[str, int], 'Entity']=None, 
-                                  reference_map: Dict[Tuple[str, str, str, int], 'Reference']=None,
-                                  reference_finder=None) -> List['Reference']:
+
+    async def generate_references(
+        self,
+        entity_by_path_and_line: Dict[Tuple[str, int], "Entity"] = None,
+        reference_map: Dict[Tuple[str, str, str, int], "Reference"] = None,
+        reference_finder=None,
+    ) -> List["Reference"]:
         """
         Generate references for this entity.
         """
@@ -595,9 +779,11 @@ class Entity(models.Model):
         else:
             assert reference_finder
             assert entity_by_path_and_line
-            return await self.generate_external_references(reference_finder, entity_by_path_and_line, reference_map)
+            return await self.generate_external_references(
+                reference_finder, entity_by_path_and_line, reference_map
+            )
 
-    async def generate_nested_entity_references(self) -> List['Reference']:
+    async def generate_nested_entity_references(self) -> List["Reference"]:
         tasks = []
         nested_tasks = []
 
@@ -609,17 +795,26 @@ class Entity(models.Model):
                 "source_name": from_entity.name,
                 "source_type": from_entity.type,
                 "source_summary": from_entity.description_summary,
-                "source_definition": self_parser.get_lines(from_entity.start_line, from_entity.end_line),
+                "source_definition": self_parser.get_lines(
+                    from_entity.start_line, from_entity.end_line
+                ),
                 "referenced_entity_name": to_entity.name,
                 "referenced_entity_type": to_entity.type,
                 "referenced_entity_summary": to_entity.description_summary,
                 "reference_type": ReferenceTypeChoices.NESTED_ENTITY,
             }
             description = await LLM.summarise_reference_to_other_concept(data)
-            return (from_entity, to_entity, ReferenceTypeChoices.NESTED_ENTITY, description)
+            return (
+                from_entity,
+                to_entity,
+                ReferenceTypeChoices.NESTED_ENTITY,
+                description,
+            )
 
         for nested_entity in self.top_level_nested_entities:
-            nested_tasks.append(asyncio.create_task(nested_entity.generate_nested_entity_references()))
+            nested_tasks.append(
+                asyncio.create_task(nested_entity.generate_nested_entity_references())
+            )
             tasks.append(asyncio.create_task(process_reference(nested_entity, self)))
 
         nested_results = asyncio.gather(*nested_tasks)
@@ -627,102 +822,146 @@ class Entity(models.Model):
 
         references = []
         for from_entity, to_entity, reference_type, description in results:
-            references.append(Reference(
-                from_entity=from_entity,
-                to_entity=to_entity,
-                type=reference_type,
-                description=description,
-            ))
-        
+            references.append(
+                Reference(
+                    from_entity=from_entity,
+                    to_entity=to_entity,
+                    type=reference_type,
+                    description=description,
+                )
+            )
+
         nested_references = await nested_results
         flattened_nested_references = [
-            reference 
-            for nested_references in nested_references 
+            reference
+            for nested_references in nested_references
             for reference in nested_references
         ]
         return references + flattened_nested_references
-    
-    async def generate_external_references(self, 
-                                           reference_finder: ReferenceFinder, 
-                                           entity_map: Dict[Tuple[str, int], 'Entity'],
-                                           reference_map: Dict[Tuple[str, str, str, int], 'Reference']) -> List['Reference']:
+
+    async def generate_external_references(
+        self,
+        reference_finder: ReferenceFinder,
+        entity_map: Dict[Tuple[str, int], "Entity"],
+        reference_map: Dict[Tuple[str, str, str, int], "Reference"],
+    ) -> List["Reference"]:
         nested_entity_references_tasks = []
         for nested_entity in self.top_level_nested_entities:
-            nested_entity_references_tasks.append(asyncio.create_task(nested_entity.generate_external_references(reference_finder, entity_map, reference_map)))
-        
+            nested_entity_references_tasks.append(
+                asyncio.create_task(
+                    nested_entity.generate_external_references(
+                        reference_finder, entity_map, reference_map
+                    )
+                )
+            )
+
         nested_entity_references = await asyncio.gather(*nested_entity_references_tasks)
         flattened_nested_entity_references = [
-            reference 
-            for nested_references in nested_entity_references 
+            reference
+            for nested_references in nested_entity_references
             for reference in nested_references
         ]
         nested_references = await self.generate_nested_entity_references()
 
-        parsers: Dict[str, TreeSitterParser] = { self.full_path: DynamicParserSelector.select_parser(self.full_path) }
+        parsers: Dict[str, TreeSitterParser] = {
+            self.full_path: DynamicParserSelector.select_parser(self.full_path)
+        }
         self_parser = parsers[self.full_path]
-        raw_references = await self_parser.find_references(reference_finder, self.name, self.type, self.start_line-1, self.start_col-1, self.file_path, self.project.root_dir)
+        raw_references = await self_parser.find_references(
+            reference_finder,
+            self.name,
+            self.type,
+            self.start_line - 1,
+            self.start_col - 1,
+            self.file_path,
+            self.project.root_dir,
+        )
         references = []
         for raw_reference in raw_references:
             reference_type = raw_reference["reference_type"]
             definition_line_number = raw_reference["definition_line_number"]
             definition_rel_path = raw_reference["definition_rel_path"]
-            referencing_entity = entity_map.get((definition_rel_path, definition_line_number))
+            referencing_entity = entity_map.get(
+                (definition_rel_path, definition_line_number)
+            )
             if not referencing_entity:
                 continue
-            
-            existing_reference = reference_map.get((referencing_entity.name, self.name, reference_type, definition_line_number))
+
+            existing_reference = reference_map.get(
+                (
+                    referencing_entity.name,
+                    self.name,
+                    reference_type,
+                    definition_line_number,
+                )
+            )
             if existing_reference:
                 continue
-            
-            references.append(Reference(
-                from_entity=referencing_entity,
-                to_entity=self,
-                type=reference_type,
-                file_path=definition_rel_path,
-                start_line=definition_line_number,
-            ))
+
+            references.append(
+                Reference(
+                    from_entity=referencing_entity,
+                    to_entity=self,
+                    type=reference_type,
+                    file_path=definition_rel_path,
+                    start_line=definition_line_number,
+                )
+            )
 
         return references + nested_references + flattened_nested_entity_references
-    
+
     @classmethod
     async def batch_set_embedding_vectors(cls, entity_ids: List[int]) -> None:
         # TODO: Optimize this method
         batch_size = 300
-        entities = Entity.objects.filter(id__in=entity_ids).exclude(Q(description='') | Q(description_summary='') | Q(description_summary=None))
+        entities = Entity.objects.filter(id__in=entity_ids).exclude(
+            Q(description="") | Q(description_summary="") | Q(description_summary=None)
+        )
         async for i in asyncify_iter(range(0, len(entities), batch_size)):
-            batch = entities[i:i+batch_size]
-            embeddings = await LLM.aget_embedding_vectors([entity.description for entity in batch])
+            batch = entities[i : i + batch_size]
+            embeddings = await LLM.aget_embedding_vectors(
+                [entity.description for entity in batch]
+            )
             for entity, embedding in zip(batch, embeddings):
                 entity.description_embedding = embedding
                 entity.save()
-            
-            embeddings = await LLM.aget_embedding_vectors([entity.description_summary for entity in batch])
+
+            embeddings = await LLM.aget_embedding_vectors(
+                [entity.description_summary for entity in batch]
+            )
             for entity, embedding in zip(batch, embeddings):
                 entity.description_summary_embedding = embedding
                 entity.save()
 
+
 class Reference(models.Model):
     # TODO: Add constraint to ensure that from_entity and to_entity are not the same
     # And that both entities are from the same project
-    from_entity = models.ForeignKey(Entity, on_delete=models.CASCADE, related_name="references")
-    to_entity = models.ForeignKey(Entity, on_delete=models.CASCADE, related_name="referenced_by")
-    
+    from_entity = models.ForeignKey(
+        Entity, on_delete=models.CASCADE, related_name="references"
+    )
+    to_entity = models.ForeignKey(
+        Entity, on_delete=models.CASCADE, related_name="referenced_by"
+    )
+
     description = models.TextField(null=True)
-    description_embedding = VectorField(dimensions=settings.EMBEDDING_VECTOR_SIZE, blank=True, null=True)
+    description_embedding = VectorField(
+        dimensions=settings.EMBEDDING_VECTOR_SIZE, blank=True, null=True
+    )
 
     # This is nullable because of higher level entities
     file_path = models.CharField(max_length=4096, null=True)
     start_line = models.IntegerField(null=True)
 
     weight = models.IntegerField(default=1)
-    
+
     # We intentionally omit ENTITY_REFERENCE from the WEIGHT_MAP
     # because we want to give it a sum of the aggregated weights
     WEIGHT_MAP = {
         ReferenceTypeChoices.NESTED_ENTITY: 5,
         ReferenceTypeChoices.CLASS_VARIABLE: 5,
         ReferenceTypeChoices.CLASS_INHERITANCE: 2,
-        ReferenceTypeChoices.DIRECT_REFERENCE: 1
+        ReferenceTypeChoices.DIRECT_REFERENCE: 1,
     }
 
     type = models.CharField(max_length=40, choices=ReferenceTypeChoices.choices)
@@ -730,20 +969,26 @@ class Reference(models.Model):
 
     def __str__(self):
         return f"{self.from_entity.name} references {self.to_entity.name}"
-    
+
     def save(self, *args, **kwargs):
         self.weight = self.WEIGHT_MAP.get(self.type, 1)
         super().save(*args, **kwargs)
 
-    async def generate_description(self) -> 'Reference':
-        definition_full_path = os.path.join(self.from_entity.project.root_dir, self.file_path)
-        definition_file_parser = DynamicParserSelector.select_parser(definition_full_path)
+    async def generate_description(self) -> "Reference":
+        definition_full_path = os.path.join(
+            self.from_entity.project.root_dir, self.file_path
+        )
+        definition_file_parser = DynamicParserSelector.select_parser(
+            definition_full_path
+        )
 
         data = {
             "source_name": self.from_entity.name,
             "source_type": self.from_entity.type,
             "source_summary": self.from_entity.description_summary,
-            "source_definition": definition_file_parser.get_lines(self.start_line, self.start_line),
+            "source_definition": definition_file_parser.get_lines(
+                self.start_line, self.start_line
+            ),
             "referenced_entity_name": self.to_entity.name,
             "referenced_entity_type": self.to_entity.type,
             "referenced_entity_summary": self.to_entity.description_summary,
@@ -758,19 +1003,25 @@ class Reference(models.Model):
         batch_size = 300
         references = Reference.objects.filter(id__in=reference_ids)
         for i in range(0, len(references), batch_size):
-            batch = references[i:i+batch_size]
-            embeddings = await LLM.aget_embedding_vectors([reference.description for reference in batch])
+            batch = references[i : i + batch_size]
+            embeddings = await LLM.aget_embedding_vectors(
+                [reference.description for reference in batch]
+            )
             for reference, embedding in zip(batch, embeddings):
                 reference.description_embedding = embedding
                 reference.save()
+
+
 class Conversation(models.Model):
-    project_visibility = models.ForeignKey(ProjectVisibility, on_delete=models.CASCADE, related_name="conversations")
+    project_visibility = models.ForeignKey(
+        ProjectVisibility, on_delete=models.CASCADE, related_name="conversations"
+    )
     created_at = models.DateTimeField(auto_now_add=True)
 
     @property
     def recent_turns(self):
         return self.turns.order_by("created_at")[:5]
-    
+
     @property
     def serialized_recent_turns(self):
         return [
@@ -781,7 +1032,7 @@ class Conversation(models.Model):
             for turn in self.recent_turns
         ]
 
-    def add_turn(self, role: 'ConversationTurn.ConversationRole', content: str):
+    def add_turn(self, role: "ConversationTurn.ConversationRole", content: str):
         """
         Add a new turn to the conversation.
         """
@@ -789,58 +1040,69 @@ class Conversation(models.Model):
         turn.save()
         return turn
 
+
 class ConversationTurn(models.Model):
     class ConversationRole(models.TextChoices):
         USER = "user"
         ASSISTANT = "assistant"
 
-    conversation = models.ForeignKey(Conversation, on_delete=models.CASCADE, related_name="turns")
+    conversation = models.ForeignKey(
+        Conversation, on_delete=models.CASCADE, related_name="turns"
+    )
     role = models.CharField(max_length=255, choices=ConversationRole.choices)
     content = models.TextField()
     created_at = models.DateTimeField(auto_now_add=True)
 
     def __str__(self):
         return f"{self.role}: {self.content}"
-  
+
+
 class FileMetadata(models.Model):
-    project = models.ForeignKey(Project, on_delete=models.CASCADE, related_name="file_metadata")
+    project = models.ForeignKey(
+        Project, on_delete=models.CASCADE, related_name="file_metadata"
+    )
     file_path = models.CharField(max_length=4096)
     last_modified = models.DateTimeField()
     content_hash = models.CharField(max_length=64, null=True)
 
     class Meta:
-        unique_together = ('project', 'file_path')
+        unique_together = ("project", "file_path")
 
     def __str__(self):
         return f"{self.project.name} - {self.file_path}"
-    
 
     @staticmethod
-    def generate_metadata_for_project(project: 'Project') -> Tuple[List['FileMetadata'], List['FileMetadata']]:
+    def generate_metadata_for_project(
+        project: "Project",
+    ) -> Tuple[List["FileMetadata"], List["FileMetadata"]]:
         """
         Generate file metadata for all files in the project.
         """
         new_file_metadata_list = []
         update_file_metadata_list = []
 
-        project_files_qs = project.entities.filter(level=0).only('file_path').distinct()
-        project_files = project_files_qs.values_list('file_path', flat=True)
+        project_files_qs = project.entities.filter(level=0).only("file_path").distinct()
+        project_files = project_files_qs.values_list("file_path", flat=True)
 
-        project_metadata = FileMetadata.objects.filter(project=project, file_path__in=project_files)
-        exisiting_metadata_by_path = {metadata.file_path: metadata for metadata in project_metadata}
+        project_metadata = FileMetadata.objects.filter(
+            project=project, file_path__in=project_files
+        )
+        exisiting_metadata_by_path = {
+            metadata.file_path: metadata for metadata in project_metadata
+        }
 
         for file_path in project_files:
             full_path = os.path.join(project.root_dir, file_path)
             if not os.path.exists(full_path):
                 continue
-            
+
             last_modified = datetime.fromtimestamp(os.path.getmtime(full_path))
-            content_hash = hashlib.sha256(open(full_path, 'rb').read()).hexdigest()
+            content_hash = hashlib.sha256(open(full_path, "rb").read()).hexdigest()
             if file_path in exisiting_metadata_by_path:
                 existing_metadata = exisiting_metadata_by_path[file_path]
                 if existing_metadata.content_hash == content_hash:
                     continue
-                
+
                 existing_metadata.last_modified = last_modified
                 existing_metadata.content_hash = content_hash
                 update_file_metadata_list.append(existing_metadata)
@@ -849,7 +1111,7 @@ class FileMetadata(models.Model):
                     project=project,
                     file_path=file_path,
                     last_modified=last_modified,
-                    content_hash=content_hash
+                    content_hash=content_hash,
                 )
                 new_file_metadata_list.append(file_metadata)
 
@@ -857,7 +1119,9 @@ class FileMetadata(models.Model):
         updated_metadata = []
 
         if update_file_metadata_list:
-            updated_metadata = FileMetadata.objects.bulk_update(update_file_metadata_list, ['last_modified', 'content_hash'])
+            updated_metadata = FileMetadata.objects.bulk_update(
+                update_file_metadata_list, ["last_modified", "content_hash"]
+            )
         if new_file_metadata_list:
             created_metadata = FileMetadata.objects.bulk_create(new_file_metadata_list)
 

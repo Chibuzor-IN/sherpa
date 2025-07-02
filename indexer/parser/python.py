@@ -6,6 +6,7 @@ from indexer.parser.base import TreeSitterParser
 
 PY_LANGUAGE = Language(tspython.language())
 
+
 class PythonParser(TreeSitterParser):
     class_query = PY_LANGUAGE.query(
         """

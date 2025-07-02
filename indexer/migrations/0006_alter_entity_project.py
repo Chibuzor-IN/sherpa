@@ -5,15 +5,18 @@ from django.db import migrations, models
 
 
 class Migration(migrations.Migration):
-
     dependencies = [
-        ('indexer', '0005_reference_metadata_alter_reference_type'),
+        ("indexer", "0005_reference_metadata_alter_reference_type"),
     ]
 
     operations = [
         migrations.AlterField(
-            model_name='entity',
-            name='project',
-            field=models.ForeignKey(on_delete=django.db.models.deletion.CASCADE, related_name='entities', to='indexer.project'),
+            model_name="entity",
+            name="project",
+            field=models.ForeignKey(
+                on_delete=django.db.models.deletion.CASCADE,
+                related_name="entities",
+                to="indexer.project",
+            ),
         ),
     ]

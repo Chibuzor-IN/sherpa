@@ -1,6 +1,15 @@
 from django.contrib import admin
 
-from indexer.models import Entity, FileMetadata, Project, ProjectVisibility, Reference, UserAPIKey, Conversation, ConversationTurn
+from indexer.models import (
+    Entity,
+    FileMetadata,
+    Project,
+    ProjectVisibility,
+    Reference,
+    UserAPIKey,
+    Conversation,
+    ConversationTurn,
+)
 
 admin.site.register(UserAPIKey)
 admin.site.register(ProjectVisibility)

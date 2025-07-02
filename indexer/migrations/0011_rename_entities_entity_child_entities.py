@@ -4,15 +4,14 @@ from django.db import migrations
 
 
 class Migration(migrations.Migration):
-
     dependencies = [
-        ('indexer', '0010_entity_entities_alter_entity_type'),
+        ("indexer", "0010_entity_entities_alter_entity_type"),
     ]
 
     operations = [
         migrations.RenameField(
-            model_name='entity',
-            old_name='entities',
-            new_name='child_entities',
+            model_name="entity",
+            old_name="entities",
+            new_name="child_entities",
         ),
     ]

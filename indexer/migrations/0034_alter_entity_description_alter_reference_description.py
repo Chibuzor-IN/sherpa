@@ -4,20 +4,19 @@ from django.db import migrations, models
 
 
 class Migration(migrations.Migration):
-
     dependencies = [
-        ('indexer', '0033_alter_project_language_type'),
+        ("indexer", "0033_alter_project_language_type"),
     ]
 
     operations = [
         migrations.AlterField(
-            model_name='entity',
-            name='description',
+            model_name="entity",
+            name="description",
             field=models.TextField(null=True),
         ),
         migrations.AlterField(
-            model_name='reference',
-            name='description',
+            model_name="reference",
+            name="description",
             field=models.TextField(null=True),
         ),
     ]

@@ -4,15 +4,23 @@ from django.db import migrations, models
 
 
 class Migration(migrations.Migration):
-
     dependencies = [
-        ('indexer', '0029_alter_entity_type_alter_reference_type'),
+        ("indexer", "0029_alter_entity_type_alter_reference_type"),
     ]
 
     operations = [
         migrations.AlterField(
-            model_name='entity',
-            name='type',
-            field=models.CharField(choices=[('function', 'Function'), ('class', 'Class'), ('variable', 'Variable'), ('interface', 'Interface'), ('higher_level_entity', 'Higher Level Entity')], max_length=20),
+            model_name="entity",
+            name="type",
+            field=models.CharField(
+                choices=[
+                    ("function", "Function"),
+                    ("class", "Class"),
+                    ("variable", "Variable"),
+                    ("interface", "Interface"),
+                    ("higher_level_entity", "Higher Level Entity"),
+                ],
+                max_length=20,
+            ),
         ),
     ]

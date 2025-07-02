@@ -5,25 +5,30 @@ from django.db import migrations
 
 
 class Migration(migrations.Migration):
-
     dependencies = [
-        ('indexer', '0015_auto_20250203_2342'),
+        ("indexer", "0015_auto_20250203_2342"),
     ]
 
     operations = [
         migrations.AddField(
-            model_name='entity',
-            name='description_embedding',
-            field=pgvector.django.vector.VectorField(blank=True, dimensions=3072, null=True),
+            model_name="entity",
+            name="description_embedding",
+            field=pgvector.django.vector.VectorField(
+                blank=True, dimensions=3072, null=True
+            ),
         ),
         migrations.AddField(
-            model_name='entity',
-            name='description_summary_embedding',
-            field=pgvector.django.vector.VectorField(blank=True, dimensions=3072, null=True),
+            model_name="entity",
+            name="description_summary_embedding",
+            field=pgvector.django.vector.VectorField(
+                blank=True, dimensions=3072, null=True
+            ),
         ),
         migrations.AddField(
-            model_name='reference',
-            name='description_embedding',
-            field=pgvector.django.vector.VectorField(blank=True, dimensions=3072, null=True),
+            model_name="reference",
+            name="description_embedding",
+            field=pgvector.django.vector.VectorField(
+                blank=True, dimensions=3072, null=True
+            ),
         ),
     ]

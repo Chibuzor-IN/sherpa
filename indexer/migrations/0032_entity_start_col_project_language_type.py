@@ -4,21 +4,20 @@ from django.db import migrations, models
 
 
 class Migration(migrations.Migration):
-
     dependencies = [
-        ('indexer', '0031_conversation_conversationturn'),
+        ("indexer", "0031_conversation_conversationturn"),
     ]
 
     operations = [
         migrations.AddField(
-            model_name='entity',
-            name='start_col',
+            model_name="entity",
+            name="start_col",
             field=models.IntegerField(null=True),
         ),
         migrations.AddField(
-            model_name='project',
-            name='language_type',
-            field=models.CharField(default='py', max_length=200),
+            model_name="project",
+            name="language_type",
+            field=models.CharField(default="py", max_length=200),
             preserve_default=False,
         ),
     ]

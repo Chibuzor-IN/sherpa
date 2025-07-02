@@ -4,15 +4,14 @@ from django.db import migrations, models
 
 
 class Migration(migrations.Migration):
-
     dependencies = [
-        ('indexer', '0025_remove_userapikey_key_userapikey_key_hash'),
+        ("indexer", "0025_remove_userapikey_key_userapikey_key_hash"),
     ]
 
     operations = [
         migrations.AlterField(
-            model_name='userapikey',
-            name='key_hash',
+            model_name="userapikey",
+            name="key_hash",
             field=models.BigIntegerField(max_length=255),
         ),
     ]
