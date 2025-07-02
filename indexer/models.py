@@ -403,6 +403,8 @@ class Entity(models.Model):
     
     @property
     def top_level_nested_entities(self):
+        # This gets the nested entities that are 
+        # at the top level of the current entity
         nested_subquery = Entity.objects.filter(
             project=self.project,
             file_path=self.file_path,
