@@ -5,7 +5,7 @@ from typing import Dict, List, Tuple
 
 from django.db.models import Q
 
-from indexer.models import Project, Entity, FileMetadata
+from indexer.models import Project, Entity, FileMetadata, Reference
 from indexer.parser.base import TreeSitterParser
 from indexer.parser.selector import DynamicParserSelector
 
@@ -34,8 +34,11 @@ class ProjectUtil:
                     print(f"Ignoring file: {file_name} in {root}")
                     continue
                 full_path = os.path.join(root, file_name)
+                parser = DynamicParserSelector.select_parser(full_path)
                 rel_path = os.path.relpath(full_path, project_root)
                 if rel_path not in existing_files_by_path:
+                    if not parser:
+                        continue
                     new_files.append(rel_path)
                 else:
                     existing_file = existing_files_by_path[rel_path]
@@ -131,7 +134,7 @@ class ProjectUtil:
                 entities_by_file_path_and_start_line[(entity.file_path, entity.start_line)] = []
             entities_by_file_path_and_start_line[(entity.file_path, entity.start_line)].append(entity)
 
-        cleared_references = Entity.objects.filter(project=project, pk__in=hard_updated_entities)
+        cleared_references = Reference.objects.filter(from_entity__in=hard_updated_entities)
         cleared_references.delete()
 
         definition_tasks = []
