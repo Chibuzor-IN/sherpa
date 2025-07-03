@@ -226,3 +226,6 @@ class EntityTestCase(TestCase):
             self.test_class in top_level_entities,
             "Should find Test class in top-level entities",
         )
+
+    def tearDown(self):
+        self.project.delete()
