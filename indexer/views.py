@@ -45,14 +45,15 @@ class ProjectViewset(aviewsets.ModelViewSet):
         lookup_value = self.kwargs.get(self.lookup_field)
         if lookup_value is None:
             raise Response({"error": "No lookup value provided."}, status=400)
-
+        
+        qs = self.get_queryset()
         # If the lookup value is all digits, assume it's an integer ID.
         if lookup_value.isdigit():
             # Use the primary key (ID) lookup.
-            return get_object_or_404(Project, pk=int(lookup_value))
+            return get_object_or_404(qs, pk=int(lookup_value))
         else:
             # Otherwise, assume it's a slug (or other unique string field).
-            return get_object_or_404(Project, git_origin_digest=lookup_value)
+            return get_object_or_404(qs, git_origin_digest=lookup_value)
 
     async def create(self, request, *args, **kwargs):
         pass
