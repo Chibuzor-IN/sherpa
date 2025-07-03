@@ -100,7 +100,7 @@ class Project(models.Model):
 
     async def summarise_level_zero_entities(self):
         level_zero_entities = Entity.objects.filter(project=self, level=0)
-        semaphore = asyncio.Semaphore(100)
+        semaphore = asyncio.Semaphore(40)
         tasks = []
         for entity in level_zero_entities:
             semaphored_generate_descriptions = semaphored_routine(
