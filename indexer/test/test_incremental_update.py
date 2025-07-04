@@ -43,6 +43,8 @@ def parsing_mocks(reference_by_path_and_coordinates: Dict[Tuple[str, int, int], 
         return f"Stub summary for {source.get('name')} <-> {target.get('name')} with {len(reference_list)} refs"
 
     with patch('indexer.reference_finder.ReferenceFinder') as MockReferenceFinder, \
+         patch('indexer.models.ReferenceFinder', MockReferenceFinder), \
+         patch('indexer.parser.base.ReferenceFinder', MockReferenceFinder), \
          patch('indexer.llm.LLM.summarise_reference_to_other_concept', new=AsyncMock(side_effect=summarise_reference_stub)), \
          patch('indexer.llm.LLM.summarise_entity', new=AsyncMock(side_effect=summarise_entity_stub)), \
          patch('indexer.llm.LLM.summarise_entity_description', new=AsyncMock(side_effect=summarise_entity_description_stub)), \
