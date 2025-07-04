@@ -199,6 +199,7 @@ class LSPWorker:
 
 
 class ReferenceFinder:
+    root_path: str = ""
     project_name: str = ""
     project_type: str = ""
     workers: List[LSPWorker] = []
@@ -214,6 +215,7 @@ class ReferenceFinder:
     ):
         self.project_name = project_name
         self.project_type = project_type
+        self.root_path = root_path
         server_command = LSPWorker.language_lsp_server_map.get(project_type)
         assert server_command, f"Unsupported project type: {project_type}"
 
