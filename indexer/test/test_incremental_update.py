@@ -80,11 +80,12 @@ class TestIncrementalUpdate(TestCase):
         self.file_path = "test_update.py"
         self.project = Project.objects.create(
             name="Test Project",
-            root_dir="/tmp/test_project",
+            root_dir="./tmp",
             language_type=Project.LanguageTypeChoices.PYTHON,
         )
         full_path = os.path.join(self.project.root_dir, self.file_path)
         init_path = os.path.join(self.project.root_dir, "__init__.py")
+        os.mkdir(self.project.root_dir)
         with open(init_path, "w+"):
             pass
         with open(full_path, "w+") as f:
@@ -297,7 +298,20 @@ class TestIncrementalUpdate(TestCase):
         }
         with parsing_mocks(reference_by_path_and_coordinates, reference_list_by_definition):
             asyncio.run(ProjectUtil.incremental_index(self.project))
-        
+
+        new_file_entities = Entity.objects.filter(file_path=new_file_path)
+        self.assertTrue(new_file_entities.count() == 1)
+        self.assertTrue(
+            new_file_entities.first().name == "test_function",
+            "New file should contain the test_function entity."
+        )
+
+        test_function_entity = new_file_entities.get()
+        # Assert that there is a reference to the Test class from new_file.py
+        test_class_entity = Entity.objects.get(name="Test", file_path=self.file_path)
+        references_to_test = Reference.objects.filter(from_entity=test_function_entity, to_entity=test_class_entity, file_path=new_file_path)
+        self.assertTrue(references_to_test.exists(), "Reference to Test class from new_file.py should exist.")
+
     def tearDown(self):
         # Clean up the project and its entities after each test.
         self.project.delete()
