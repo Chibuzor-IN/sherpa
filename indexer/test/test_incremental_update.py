@@ -81,7 +81,7 @@ class TestIncrementalUpdate(TestCase):
                   def nested_nested_func():
                       print("This is a nested function inside a host function.")
         """
-        cls.file_path = "test_update.py"
+        cls.file_path = "update_test.py"
         cls.project = Project.objects.create(
             name="Test Project",
             root_dir="./tmp",
@@ -255,7 +255,7 @@ class TestIncrementalUpdate(TestCase):
 
     def test_new_file_added(self):
         new_file_source = """
-        from .test_update import Test
+        from .update_test import Test
 
         def test_function():
             test_instance = Test()
