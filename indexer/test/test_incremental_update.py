@@ -139,6 +139,7 @@ class TestIncrementalUpdate(TransactionTestCase):
         with open(full_path, "w+") as f:
             f.write(self.source_code)
 
+        # TODO: Add content_hash to entities
         entities = [
             Entity(
                 project=self.project,
@@ -148,7 +149,7 @@ class TestIncrementalUpdate(TransactionTestCase):
                 file_path=self.file_path,
                 start_line=1,
                 end_line=1,
-                start_col=0,
+                start_col=1,
             ),
             Entity(
                 project=self.project,
@@ -158,7 +159,7 @@ class TestIncrementalUpdate(TransactionTestCase):
                 file_path=self.file_path,
                 start_line=2,
                 end_line=2,
-                start_col=0,
+                start_col=1,
             ),
             Entity(
                 project=self.project,
@@ -168,7 +169,7 @@ class TestIncrementalUpdate(TransactionTestCase):
                 file_path=self.file_path,
                 start_line=3,
                 end_line=3,
-                start_col=0,
+                start_col=1,
             ),
             Entity(
                 project=self.project,
@@ -178,7 +179,7 @@ class TestIncrementalUpdate(TransactionTestCase):
                 file_path=self.file_path,
                 start_line=5,
                 end_line=6,
-                start_col=4,
+                start_col=5,
             ),
             Entity(
                 project=self.project,
@@ -188,7 +189,7 @@ class TestIncrementalUpdate(TransactionTestCase):
                 file_path=self.file_path,
                 start_line=8,
                 end_line=18,
-                start_col=8,
+                start_col=9,
             ),
             Entity(
                 project=self.project,
@@ -198,7 +199,7 @@ class TestIncrementalUpdate(TransactionTestCase):
                 file_path=self.file_path,
                 start_line=9,
                 end_line=13,
-                start_col=6,
+                start_col=7,
             ),
             Entity(
                 project=self.project,
@@ -208,7 +209,7 @@ class TestIncrementalUpdate(TransactionTestCase):
                 file_path=self.file_path,
                 start_line=15,
                 end_line=18,
-                start_col=6,
+                start_col=7,
             ),
             Entity(
                 project=self.project,
@@ -218,7 +219,7 @@ class TestIncrementalUpdate(TransactionTestCase):
                 file_path=self.file_path,
                 start_line=16,
                 end_line=18,
-                start_col=12,
+                start_col=13,
             ),
             Entity(
                 project=self.project,
@@ -228,7 +229,7 @@ class TestIncrementalUpdate(TransactionTestCase):
                 file_path=self.file_path,
                 start_line=17,
                 end_line=18,
-                start_col=18,
+                start_col=19,
             ),
         ]
         created_entiies = Entity.objects.bulk_create(entities)
@@ -363,6 +364,115 @@ class TestIncrementalUpdate(TransactionTestCase):
             references_to_test.exists(),
             "Reference to Test class from new_file.py should exist.",
         )
+
+    def test_new_entity_added(self):
+        # Save the original contents of update_test.py
+        full_path = os.path.join(self.project.root_dir, self.file_path)
+        with open(full_path, "r") as f:
+            original_contents = f.read()
+        insert_idx = 3  # after the 3 top-level vars
+        try:
+            # Insert new entity right after the top level variables (after line insert_idx)
+            lines = original_contents.splitlines()
+            new_entity_code = ["def another_func():", "    print(TOP_LEVEL_VAR_2)", ""]
+            updated_lines = lines[:insert_idx] + new_entity_code + lines[insert_idx:]
+            with open(full_path, "w") as f:
+                f.write(format_source_code_str("\n".join(updated_lines)))
+
+            # Prepare mocks for the new reference and entity
+            def get_full_path(rel_path):
+                return os.path.join(self.project.root_dir, rel_path)
+
+            test_file_path = get_full_path(self.file_path)
+
+            # We are using insert_idx+1 because the reference to TOP_LEVEL_VAR_2
+            # is on the next line after the new function definition.
+            reference_by_path_and_coordinates = {
+                (test_file_path, insert_idx + 1, 10): (
+                    test_file_path,
+                    1,
+                    0,
+                ),  # another_func references TOP_LEVEL_VAR_2
+            }
+            reference_list_by_definition = {
+                (test_file_path, self.var2.start_line - 1, 0): [
+                    (
+                        insert_idx + 1,
+                        test_file_path,
+                    ),  # referenced in another_func at line insert_idx+1
+                ],
+            }
+            with parsing_mocks(
+                reference_by_path_and_coordinates, reference_list_by_definition
+            ):
+                async_to_sync(ProjectUtil.incremental_index)(self.project)
+
+            # Assert all entities are present
+            expected_entity_names = {
+                "TOP_LEVEL_VAR_1",
+                "TOP_LEVEL_VAR_2",
+                "TOP_LEVEL_VAR_3",
+                "top_level_func",
+                "Test",
+                "__init__",
+                "host_func",
+                "nested_func",
+                "nested_nested_func",
+                "another_func",
+            }
+            entities = Entity.objects.filter(file_path=self.file_path)
+            entity_names = set(entities.values_list("name", flat=True))
+            self.assertEqual(
+                entity_names,
+                expected_entity_names,
+                "All entities should be present after update.",
+            )
+
+            # Assert the new reference is generated correctly
+            another_func_entity = entities.get(name="another_func")
+            var2_entity = entities.get(name="TOP_LEVEL_VAR_2")
+            ref = Reference.objects.filter(
+                from_entity=another_func_entity,
+                to_entity=var2_entity,
+                file_path=self.file_path,
+            )
+            self.assertTrue(
+                ref.exists(),
+                "Reference from another_func to TOP_LEVEL_VAR_2 should exist.",
+            )
+
+            # Assert all entities have correct and updated start/end lines (offset correctly)
+            # We'll check that the start/end_lines of all entities are offset by +insert_idx if they were after the insertion point
+            # Map of original start/end lines for each entity (from setUp), now 0-based indexes
+            original_lines = {
+                "TOP_LEVEL_VAR_1": (0, 0),
+                "TOP_LEVEL_VAR_2": (1, 1),
+                "TOP_LEVEL_VAR_3": (2, 2),
+                "top_level_func": (4, 5),
+                "Test": (7, 17),
+                "__init__": (8, 12),
+                "host_func": (14, 17),
+                "nested_func": (15, 17),
+                "nested_nested_func": (16, 17),
+            }
+            for entity in entities:
+                if entity.name == "another_func":
+                    self.assertEqual(
+                        (entity.start_line - 1, entity.end_line - 1),
+                        (insert_idx, insert_idx + 1),
+                    )
+                else:
+                    orig_start, orig_end = original_lines[entity.name]
+                    if orig_start > insert_idx:
+                        self.assertEqual(entity.start_line - 1, orig_start + insert_idx)
+                        self.assertEqual(entity.end_line - 1, orig_end + insert_idx)
+                    else:
+                        self.assertEqual(entity.start_line - 1, orig_start)
+                        self.assertEqual(entity.end_line - 1, orig_end)
+        finally:
+            # Restore the original contents using format_source_code_str
+            with open(full_path, "w") as f:
+                f.write(format_source_code_str(original_contents))
 
     def tearDown(self):
         # Clean up the project and its entities after each test.
