@@ -45,7 +45,7 @@ class ProjectViewset(aviewsets.ModelViewSet):
         lookup_value = self.kwargs.get(self.lookup_field)
         if lookup_value is None:
             raise Response({"error": "No lookup value provided."}, status=400)
-        
+
         qs = self.get_queryset()
         # If the lookup value is all digits, assume it's an integer ID.
         if lookup_value.isdigit():

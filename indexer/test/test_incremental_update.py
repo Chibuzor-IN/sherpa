@@ -14,20 +14,34 @@ from indexer.models import Entity, FileMetadata, Project, Reference
 from indexer.model_utils.project import ProjectUtil
 from indexer.reference_finder import ReferenceFinder
 
+
 # TODO: Maybe move to a separate file if it grows too large.
 @contextmanager
-def parsing_mocks(reference_by_path_and_coordinates: Dict[Tuple[str, int, int], Tuple[str, int, int]], reference_list_by_definition: Dict[Tuple[str, int, int], List[Tuple[int, str]]]):
-    async def find_definition_stub(reference_full_path: str, reference_start_line_idx: int, reference_start_col_idx: int):
+def parsing_mocks(
+    reference_by_path_and_coordinates: Dict[Tuple[str, int, int], Tuple[str, int, int]],
+    reference_list_by_definition: Dict[Tuple[str, int, int], List[Tuple[int, str]]],
+):
+    async def find_definition_stub(
+        reference_full_path: str,
+        reference_start_line_idx: int,
+        reference_start_col_idx: int,
+    ):
         return reference_by_path_and_coordinates.get(
             (reference_full_path, reference_start_line_idx, reference_start_col_idx),
-            None
+            None,
         )
 
-    async def find_references_stub(reference_full_path, reference_start_line_idx, reference_start_col_idx):
+    async def find_references_stub(
+        reference_full_path, reference_start_line_idx, reference_start_col_idx
+    ):
         if reference_list_by_definition is not None:
             return reference_list_by_definition.get(
-                (reference_full_path, reference_start_line_idx, reference_start_col_idx),
-                []
+                (
+                    reference_full_path,
+                    reference_start_line_idx,
+                    reference_start_col_idx,
+                ),
+                [],
             )
         return []
 
@@ -40,23 +54,40 @@ def parsing_mocks(reference_by_path_and_coordinates: Dict[Tuple[str, int, int], 
     async def summarise_entity_description_stub(description):
         return f"Stub entity description summary for: {description[:20]}..."
 
-    async def summarise_reference_list_between_concepts_stub(source, target, reference_list):
+    async def summarise_reference_list_between_concepts_stub(
+        source, target, reference_list
+    ):
         return f"Stub summary for {source.get('name')} <-> {target.get('name')} with {len(reference_list)} refs"
 
-    with patch('indexer.reference_finder.ReferenceFinder') as MockReferenceFinder, \
-         patch('indexer.models.ReferenceFinder', MockReferenceFinder), \
-         patch('indexer.parser.base.ReferenceFinder', MockReferenceFinder), \
-         patch('indexer.llm.LLM.summarise_reference_to_other_concept', new=AsyncMock(side_effect=summarise_reference_stub)), \
-         patch('indexer.llm.LLM.summarise_entity', new=AsyncMock(side_effect=summarise_entity_stub)), \
-         patch('indexer.llm.LLM.summarise_entity_description', new=AsyncMock(side_effect=summarise_entity_description_stub)), \
-         patch('indexer.llm.LLM.summarise_reference_list_between_concepts', new=AsyncMock(side_effect=summarise_reference_list_between_concepts_stub)):
+    with (
+        patch("indexer.reference_finder.ReferenceFinder") as MockReferenceFinder,
+        patch("indexer.models.ReferenceFinder", MockReferenceFinder),
+        patch("indexer.parser.base.ReferenceFinder", MockReferenceFinder),
+        patch(
+            "indexer.llm.LLM.summarise_reference_to_other_concept",
+            new=AsyncMock(side_effect=summarise_reference_stub),
+        ),
+        patch(
+            "indexer.llm.LLM.summarise_entity",
+            new=AsyncMock(side_effect=summarise_entity_stub),
+        ),
+        patch(
+            "indexer.llm.LLM.summarise_entity_description",
+            new=AsyncMock(side_effect=summarise_entity_description_stub),
+        ),
+        patch(
+            "indexer.llm.LLM.summarise_reference_list_between_concepts",
+            new=AsyncMock(side_effect=summarise_reference_list_between_concepts_stub),
+        ),
+    ):
         mock_instance = MockReferenceFinder.return_value
         mock_instance.find_definition = AsyncMock(side_effect=find_definition_stub)
         mock_instance.find_references = AsyncMock(side_effect=find_references_stub)
         yield
 
-# This has to be a TransactionTestCase because the asyncio loop in ProjectUtil.incremental_index will 
-# get a new db connection and so wouldn't see the changes made by the pending transaction in the main loop. 
+
+# This has to be a TransactionTestCase because the asyncio loop in ProjectUtil.incremental_index will
+# get a new db connection and so wouldn't see the changes made by the pending transaction in the main loop.
 class TestIncrementalUpdate(TransactionTestCase):
     # This class is used to test the incremental update functionality of the indexer.
     def setUp(self):
@@ -272,12 +303,16 @@ class TestIncrementalUpdate(TransactionTestCase):
         test_file_path = get_full_path(self.file_path)
         new_file_full_path = get_full_path(new_file_path)
         # Map of (file_path, start_line, start_col) to (entity_name, start_line, start_col)
-        reference_by_path_and_coordinates: Dict[Tuple[str, int, int], Tuple[str, int, int]] = {
+        reference_by_path_and_coordinates: Dict[
+            Tuple[str, int, int], Tuple[str, int, int]
+        ] = {
             (test_file_path, 5, 44): ("TOP_LEVEL_VAR_1", 0, 0),
             (new_file_full_path, 3, 20): ("Test", 7, 6),
         }
 
-        reference_list_by_definition: Dict[Tuple[str, int, int], List[Tuple[int, str]]] = {
+        reference_list_by_definition: Dict[
+            Tuple[str, int, int], List[Tuple[int, str]]
+        ] = {
             # TOP_LEVEL_VAR_1 defined at (test_file_path, 1, 0)
             (test_file_path, 1, 0): [
                 (5, test_file_path),  # referenced in top_level_func at line 5
@@ -301,21 +336,30 @@ class TestIncrementalUpdate(TransactionTestCase):
             # nested_nested_func defined at (test_file_path, 17, 18)
             (test_file_path, 17, 18): [],
         }
-        with parsing_mocks(reference_by_path_and_coordinates, reference_list_by_definition):
+        with parsing_mocks(
+            reference_by_path_and_coordinates, reference_list_by_definition
+        ):
             asyncio.run(ProjectUtil.incremental_index(self.project))
 
         new_file_entities = Entity.objects.filter(file_path=new_file_path)
         self.assertTrue(new_file_entities.count() == 1)
         self.assertTrue(
             new_file_entities.first().name == "test_function",
-            "New file should contain the test_function entity."
+            "New file should contain the test_function entity.",
         )
 
         test_function_entity = new_file_entities.get()
         # Assert that there is a reference to the Test class from new_file.py
         test_class_entity = Entity.objects.get(name="Test", file_path=self.file_path)
-        references_to_test = Reference.objects.filter(from_entity=test_function_entity, to_entity=test_class_entity, file_path=new_file_path)
-        self.assertTrue(references_to_test.exists(), "Reference to Test class from new_file.py should exist.")
+        references_to_test = Reference.objects.filter(
+            from_entity=test_function_entity,
+            to_entity=test_class_entity,
+            file_path=new_file_path,
+        )
+        self.assertTrue(
+            references_to_test.exists(),
+            "Reference to Test class from new_file.py should exist.",
+        )
 
     def tearDown(self):
         # Clean up the project and its entities after each test.
