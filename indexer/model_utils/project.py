@@ -180,11 +180,11 @@ class ProjectUtil:
         ).distinct()
         affected_level_one_entities.delete()
 
-        deleted_entities.delete()
-
         print(
             f"Created entities: {len(created_entities)}, Hard updated entities: {len(hard_updated_entities)}, Soft updated entities: {len(soft_updated_entities)}, Deleted entities: {len(deleted_entities)}"
         )
+
+        deleted_entities.delete()
 
         FileMetadata.generate_metadata_for_project(project)
 
