@@ -190,17 +190,17 @@ class ProjectUtil:
 
         # Of the updated entities, we need to regenerate their references
         project_entities = Entity.objects.filter(project=project)
-        entities_by_file_path_and_start_line: Dict[Tuple[str, int], List[Entity]] = {}
+        entities_by_full_path_and_start_line: Dict[Tuple[str, int], List[Entity]] = {}
         for entity in project_entities:
             if (
-                entity.file_path,
+                entity.full_path,
                 entity.start_line,
-            ) not in entities_by_file_path_and_start_line:
-                entities_by_file_path_and_start_line[
-                    (entity.file_path, entity.start_line)
+            ) not in entities_by_full_path_and_start_line:
+                entities_by_full_path_and_start_line[
+                    (entity.full_path, entity.start_line)
                 ] = []
-            entities_by_file_path_and_start_line[
-                (entity.file_path, entity.start_line)
+            entities_by_full_path_and_start_line[
+                (entity.full_path, entity.start_line)
             ].append(entity)
 
         cleared_references = Reference.objects.filter(
@@ -210,9 +210,11 @@ class ProjectUtil:
 
         definition_tasks = []
         parser_map: Dict[str, TreeSitterParser] = {}
-        for entity in hard_updated_entities:
+        # We want to check for all the referenced entities in
+        # the newly added code
+        for entity in created_entities + hard_updated_entities:
             parser: TreeSitterParser = parser_map.get(
-                entity.file_path, DynamicParserSelector.select_parser(entity.file_path)
+                entity.file_path, DynamicParserSelector.select_parser(entity.full_path)
             )
             assert parser
             parser_map[entity.file_path] = parser
@@ -230,27 +232,24 @@ class ProjectUtil:
         definitions_in_blocks = await asyncio.gather(*definition_tasks)
         reference_update_candidate_entities: List[Entity] = []
         for definitions in definitions_in_blocks:
-            if not definitions:
-                continue
-
             for definition in definitions:
-                if (
-                    definition[0],
-                    definition[1],
-                ) in entities_by_file_path_and_start_line:
-                    entities = entities_by_file_path_and_start_line[
-                        (definition[0], definition[1])
+                if not definition:
+                    continue
+                full_path_start_line_pair = (definition[0], definition[1] + 1)
+                if full_path_start_line_pair in entities_by_full_path_and_start_line:
+                    entities = entities_by_full_path_and_start_line[
+                        full_path_start_line_pair
                     ]
                     reference_update_candidate_entities.extend(entities)
 
-        reference_entities = Entity.objects.filter(
+        candidate_reference_entities = Entity.objects.filter(
             project=project,
             pk__in=[
                 entity.pk
                 for entity in reference_update_candidate_entities + created_entities
             ],
         ).distinct()
-        await project.generate_references(reference_entities)
+        await project.generate_references(candidate_reference_entities)
         await project.summarise_level_zero_entities()
 
         # Reconstruct the higher level entities
