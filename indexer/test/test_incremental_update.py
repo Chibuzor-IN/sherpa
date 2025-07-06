@@ -474,6 +474,52 @@ class TestIncrementalUpdate(TransactionTestCase):
             with open(full_path, "w") as f:
                 f.write(format_source_code_str(original_contents))
 
+    def test_entities_deleted(self):
+        # Remove three entities by updating the file: TOP_LEVEL_VAR_2, host_func, and nested_func
+        full_path = os.path.join(self.project.root_dir, self.file_path)
+        with open(full_path, "r") as f:
+            original_contents = f.read()
+        lines = original_contents.splitlines(keepends=True)
+        try:
+            # Remove line 2 (TOP_LEVEL_VAR_2), lines 15-18 (host_func and nested_func)
+            # Lines are 0-based, so line 2 is index 1, lines 15-18 are 14-17
+            updated_lines = [
+                line for i, line in enumerate(lines) if i != 1 and not (14 <= i <= 17)
+            ]
+            with open(full_path, "w") as f:
+                f.writelines(updated_lines)
+
+            # Prepare mocks for incremental indexing (no references for deleted entities)
+            reference_by_path_and_coordinates = {}
+            reference_list_by_definition = {}
+            with parsing_mocks(
+                reference_by_path_and_coordinates, reference_list_by_definition
+            ):
+                async_to_sync(ProjectUtil.incremental_index)(self.project)
+
+            # Get the remaining entity names
+            remaining_entities = set(
+                Entity.objects.filter(file_path=self.file_path).values_list(
+                    "name", flat=True
+                )
+            )
+            expected_entities = {
+                "TOP_LEVEL_VAR_1",
+                "TOP_LEVEL_VAR_3",
+                "top_level_func",
+                "Test",
+                "__init__",
+            }
+            self.assertEqual(
+                remaining_entities,
+                expected_entities,
+                "Entities after deletion do not match expected set.",
+            )
+        finally:
+            # Restore the original file content
+            with open(full_path, "w") as f:
+                f.write(self.source_code)
+
     def tearDown(self):
         # Clean up the project and its entities after each test.
         self.project.delete()
