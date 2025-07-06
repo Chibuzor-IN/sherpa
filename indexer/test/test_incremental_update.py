@@ -1,6 +1,8 @@
-import asyncio
 import os
 import shutil
+import textwrap
+
+from asgiref.sync import async_to_sync
 
 from typing import Dict, List, Tuple
 from unittest.mock import patch, AsyncMock
@@ -85,6 +87,14 @@ def parsing_mocks(
         yield
 
 
+def get_formatted_source_code(source_code: str) -> str:
+    """
+    Helper function to format the source code for testing.
+    It removes leading whitespace and ensures consistent formatting.
+    """
+    return textwrap.dedent(source_code).lstrip("\n")
+
+
 # This has to be a TransactionTestCase because the asyncio loop in ProjectUtil.incremental_index will
 # get a new db connection and so wouldn't see the changes made by the pending transaction in the main loop.
 class TestIncrementalUpdate(TransactionTestCase):
@@ -92,7 +102,7 @@ class TestIncrementalUpdate(TransactionTestCase):
     def setUp(self):
         # Here we'd set up the steady state for the incremental update tests.
         # So we'd have an indexed project and in various tests modify it to test the incremental update.
-        self.source_code = """
+        source_code = """
         TOP_LEVEL_VAR_1 = 1
         TOP_LEVEL_VAR_2 = 2
         TOP_LEVEL_VAR_3 = 3
@@ -112,10 +122,13 @@ class TestIncrementalUpdate(TransactionTestCase):
                   def nested_nested_func():
                       print("This is a nested function inside a host function.")
         """
+        self.source_code = get_formatted_source_code(source_code)
         self.file_path = "update_test.py"
+        curr_dir = os.path.dirname(os.path.abspath(__file__))
+        project_full_root_dir = os.path.join(curr_dir, "tmp")
         self.project = Project.objects.create(
             name="Test Project",
-            root_dir="./tmp",
+            root_dir=project_full_root_dir,
             language_type=Project.LanguageTypeChoices.PYTHON,
         )
         full_path = os.path.join(self.project.root_dir, self.file_path)
@@ -296,7 +309,7 @@ class TestIncrementalUpdate(TransactionTestCase):
         new_file_path = "new_file.py"
         full_path = os.path.join(self.project.root_dir, new_file_path)
         with open(full_path, "w+") as f:
-            f.write(new_file_source)
+            f.write(get_formatted_source_code(new_file_source))
 
         def get_full_path(rel_path):
             return os.path.join(self.project.root_dir, rel_path)
@@ -307,8 +320,8 @@ class TestIncrementalUpdate(TransactionTestCase):
         reference_by_path_and_coordinates: Dict[
             Tuple[str, int, int], Tuple[str, int, int]
         ] = {
-            (test_file_path, 5, 44): ("TOP_LEVEL_VAR_1", 0, 0),
-            (new_file_full_path, 3, 20): ("Test", 7, 6),
+            (test_file_path, 5, 44): (test_file_path, 0),
+            (new_file_full_path, 3, 20): (test_file_path, 7),
         }
 
         reference_list_by_definition: Dict[
@@ -325,8 +338,12 @@ class TestIncrementalUpdate(TransactionTestCase):
             # top_level_func defined at (test_file_path, 5, 4)
             (test_file_path, 5, 4): [],
             # Test class defined at (test_file_path, 8, 8)
-            (test_file_path, 8, 8): [
-                (3, new_file_full_path),  # referenced in new_file.py at line 3
+            (
+                test_file_path,
+                self.test_class.start_line - 1,
+                self.test_class.start_col - 1,
+            ): [
+                (3, new_file_full_path),  # referenced in new_file.py at line 4
             ],
             # __init__ defined at (test_file_path, 9, 6)
             (test_file_path, 9, 6): [],
@@ -340,7 +357,7 @@ class TestIncrementalUpdate(TransactionTestCase):
         with parsing_mocks(
             reference_by_path_and_coordinates, reference_list_by_definition
         ):
-            asyncio.run(ProjectUtil.incremental_index(self.project))
+            async_to_sync(ProjectUtil.incremental_index)(self.project)
 
         new_file_entities = Entity.objects.filter(file_path=new_file_path)
         self.assertTrue(new_file_entities.count() == 1)
