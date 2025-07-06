@@ -87,7 +87,7 @@ def parsing_mocks(
         yield
 
 
-def get_formatted_source_code(source_code: str) -> str:
+def format_source_code_str(source_code: str) -> str:
     """
     Helper function to format the source code for testing.
     It removes leading whitespace and ensures consistent formatting.
@@ -122,7 +122,7 @@ class TestIncrementalUpdate(TransactionTestCase):
                   def nested_nested_func():
                       print("This is a nested function inside a host function.")
         """
-        self.source_code = get_formatted_source_code(source_code)
+        self.source_code = format_source_code_str(source_code)
         self.file_path = "update_test.py"
         curr_dir = os.path.dirname(os.path.abspath(__file__))
         project_full_root_dir = os.path.join(curr_dir, "tmp")
@@ -309,7 +309,7 @@ class TestIncrementalUpdate(TransactionTestCase):
         new_file_path = "new_file.py"
         full_path = os.path.join(self.project.root_dir, new_file_path)
         with open(full_path, "w+") as f:
-            f.write(get_formatted_source_code(new_file_source))
+            f.write(format_source_code_str(new_file_source))
 
         def get_full_path(rel_path):
             return os.path.join(self.project.root_dir, rel_path)
