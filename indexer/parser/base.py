@@ -7,7 +7,6 @@ from indexer.constants import ReferenceTypeChoices
 
 from tree_sitter import Parser, Node as TreeSitterNode, Query
 
-from indexer.llm import LLM
 from indexer.reference_finder import ReferenceFinder
 
 

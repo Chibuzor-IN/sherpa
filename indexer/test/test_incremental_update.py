@@ -12,7 +12,6 @@ from django.test import TransactionTestCase
 from indexer.constants import ReferenceTypeChoices
 from indexer.models import Entity, FileMetadata, Project, Reference
 from indexer.model_utils.project import ProjectUtil
-from indexer.reference_finder import ReferenceFinder
 
 
 # TODO: Maybe move to a separate file if it grows too large.
@@ -299,7 +298,9 @@ class TestIncrementalUpdate(TransactionTestCase):
         with open(full_path, "w+") as f:
             f.write(new_file_source)
 
-        get_full_path = lambda rel_path: os.path.join(self.project.root_dir, rel_path)
+        def get_full_path(rel_path):
+            return os.path.join(self.project.root_dir, rel_path)
+
         test_file_path = get_full_path(self.file_path)
         new_file_full_path = get_full_path(new_file_path)
         # Map of (file_path, start_line, start_col) to (entity_name, start_line, start_col)

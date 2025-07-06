@@ -7,7 +7,6 @@ from typing import Dict, List, Tuple
 from urllib.parse import unquote
 
 from pylspclient import LspClient, LspEndpoint, JsonRpcEndpoint
-from pylspclient.lsp_pydantic_strcuts import TextDocumentItem
 
 
 class LSPWorker:

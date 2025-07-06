@@ -1,5 +1,5 @@
 from indexer.parser.base import TreeSitterParser
-from indexer.parser.js import JSXParser, JavascriptParser, TSXParser, TypescriptParser
+from indexer.parser.js import JSXParser, TSXParser
 from indexer.parser.python import PythonParser
 
 

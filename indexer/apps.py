@@ -7,4 +7,4 @@ class IndexerConfig(AppConfig):
 
     def ready(self):
         # Importing so django-background-task can find the tasks
-        import indexer.tasks.indexing
+        pass
