@@ -331,13 +331,6 @@ class TestIncrementalUpdate(TransactionTestCase):
             (test_file_path, 1, 0): [
                 (5, test_file_path),  # referenced in top_level_func at line 5
             ],
-            # TOP_LEVEL_VAR_2 defined at (test_file_path, 2, 0)
-            (test_file_path, 2, 0): [],
-            # TOP_LEVEL_VAR_3 defined at (test_file_path, 3, 0)
-            (test_file_path, 3, 0): [],
-            # top_level_func defined at (test_file_path, 5, 4)
-            (test_file_path, 5, 4): [],
-            # Test class defined at (test_file_path, 8, 8)
             (
                 test_file_path,
                 self.test_class.start_line - 1,
@@ -345,14 +338,6 @@ class TestIncrementalUpdate(TransactionTestCase):
             ): [
                 (3, new_file_full_path),  # referenced in new_file.py at line 4
             ],
-            # __init__ defined at (test_file_path, 9, 6)
-            (test_file_path, 9, 6): [],
-            # host_func defined at (test_file_path, 15, 6)
-            (test_file_path, 15, 6): [],
-            # nested_func defined at (test_file_path, 16, 12)
-            (test_file_path, 16, 12): [],
-            # nested_nested_func defined at (test_file_path, 17, 18)
-            (test_file_path, 17, 18): [],
         }
         with parsing_mocks(
             reference_by_path_and_coordinates, reference_list_by_definition
