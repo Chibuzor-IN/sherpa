@@ -100,8 +100,8 @@ class ProjectUtil:
                     existing_entity = existing_entities_by_path_and_name[
                         (entity.file_path, entity.name)
                     ]
+                    deleted_file_entity_ids.remove(existing_entity.pk)
                     if existing_entity.content_hash == entity.content_hash:
-                        deleted_file_entity_ids.discard(existing_entity.pk)
                         if (
                             existing_entity.start_line != entity.start_line
                             or existing_entity.end_line != entity.end_line
