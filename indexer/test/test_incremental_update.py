@@ -1,5 +1,6 @@
 import asyncio
 import os
+import shutil
 
 from typing import Dict, List, Tuple
 from unittest.mock import patch, AsyncMock
@@ -56,10 +57,11 @@ def parsing_mocks(reference_by_path_and_coordinates: Dict[Tuple[str, int, int], 
 
 class TestIncrementalUpdate(TestCase):
     # This class is used to test the incremental update functionality of the indexer.
-    def setUp(self):
+    @classmethod
+    def setUpTestData(cls):
         # Here we'd set up the steady state for the incremental update tests.
         # So we'd have an indexed project and in various tests modify it to test the incremental update.
-        self.source_code = """
+        cls.source_code = """
         TOP_LEVEL_VAR_1 = 1
         TOP_LEVEL_VAR_2 = 2
         TOP_LEVEL_VAR_3 = 3
@@ -79,107 +81,107 @@ class TestIncrementalUpdate(TestCase):
                   def nested_nested_func():
                       print("This is a nested function inside a host function.")
         """
-        self.file_path = "test_update.py"
-        self.project = Project.objects.create(
+        cls.file_path = "test_update.py"
+        cls.project = Project.objects.create(
             name="Test Project",
             root_dir="./tmp",
             language_type=Project.LanguageTypeChoices.PYTHON,
         )
-        full_path = os.path.join(self.project.root_dir, self.file_path)
-        init_path = os.path.join(self.project.root_dir, "__init__.py")
-        os.mkdir(self.project.root_dir)
+        full_path = os.path.join(cls.project.root_dir, cls.file_path)
+        init_path = os.path.join(cls.project.root_dir, "__init__.py")
+        os.mkdir(cls.project.root_dir)
         with open(init_path, "w+"):
             pass
         with open(full_path, "w+") as f:
-            f.write(self.source_code)
+            f.write(cls.source_code)
 
         entities = [
             Entity(
-                project=self.project,
+                project=cls.project,
                 name="TOP_LEVEL_VAR_1",
                 type=Entity.Type.VARIABLE,
                 level=0,
-                file_path=self.file_path,
+                file_path=cls.file_path,
                 start_line=1,
                 end_line=1,
                 start_col=0,
             ),
             Entity(
-                project=self.project,
+                project=cls.project,
                 name="TOP_LEVEL_VAR_2",
                 type=Entity.Type.VARIABLE,
                 level=0,
-                file_path=self.file_path,
+                file_path=cls.file_path,
                 start_line=2,
                 end_line=2,
                 start_col=0,
             ),
             Entity(
-                project=self.project,
+                project=cls.project,
                 name="TOP_LEVEL_VAR_3",
                 type=Entity.Type.VARIABLE,
                 level=0,
-                file_path=self.file_path,
+                file_path=cls.file_path,
                 start_line=3,
                 end_line=3,
                 start_col=0,
             ),
             Entity(
-                project=self.project,
+                project=cls.project,
                 name="top_level_func",
                 type=Entity.Type.FUNCTION,
                 level=0,
-                file_path=self.file_path,
+                file_path=cls.file_path,
                 start_line=5,
                 end_line=6,
                 start_col=4,
             ),
             Entity(
-                project=self.project,
+                project=cls.project,
                 name="Test",
                 type=Entity.Type.CLASS,
                 level=0,
-                file_path=self.file_path,
+                file_path=cls.file_path,
                 start_line=8,
                 end_line=18,
                 start_col=8,
             ),
             Entity(
-                project=self.project,
+                project=cls.project,
                 name="__init__",
                 type=Entity.Type.FUNCTION,
                 level=0,
-                file_path=self.file_path,
+                file_path=cls.file_path,
                 start_line=9,
                 end_line=13,
                 start_col=6,
             ),
             Entity(
-                project=self.project,
+                project=cls.project,
                 name="host_func",
                 type=Entity.Type.FUNCTION,
                 level=0,
-                file_path=self.file_path,
+                file_path=cls.file_path,
                 start_line=15,
                 end_line=18,
                 start_col=6,
             ),
             Entity(
-                project=self.project,
+                project=cls.project,
                 name="nested_func",
                 type=Entity.Type.FUNCTION,
                 level=0,
-                file_path=self.file_path,
+                file_path=cls.file_path,
                 start_line=16,
                 end_line=18,
                 start_col=12,
             ),
             Entity(
-                project=self.project,
+                project=cls.project,
                 name="nested_nested_func",
                 type=Entity.Type.FUNCTION,
                 level=0,
-                file_path=self.file_path,
+                file_path=cls.file_path,
                 start_line=17,
                 end_line=18,
                 start_col=18,
@@ -187,78 +189,77 @@ class TestIncrementalUpdate(TestCase):
         ]
         created_entiies = Entity.objects.bulk_create(entities)
         (
-            self.var1,
-            self.var2,
-            self.var3,
-            self.top_func,
-            self.test_class,
-            self.init_method,
-            self.host_func,
-            self.nested_func,
-            self.nested_nested_func,
+            cls.var1,
+            cls.var2,
+            cls.var3,
+            cls.top_func,
+            cls.test_class,
+            cls.init_method,
+            cls.host_func,
+            cls.nested_func,
+            cls.nested_nested_func,
         ) = created_entiies
 
         references = [
             Reference(
-                from_entity=self.top_func,
-                to_entity=self.var1,
+                from_entity=cls.top_func,
+                to_entity=cls.var1,
                 description="Reference from top_level_func to TOP_LEVEL_VAR_1",
-                file_path=self.file_path,
+                file_path=cls.file_path,
                 start_line=6,
                 type=ReferenceTypeChoices.DIRECT_REFERENCE,
             ),
             Reference(
-                from_entity=self.init_method,
-                to_entity=self.test_class,
+                from_entity=cls.init_method,
+                to_entity=cls.test_class,
                 description="Reference from __init__ to Test class",
-                file_path=self.file_path,
+                file_path=cls.file_path,
                 start_line=9,
                 type=ReferenceTypeChoices.NESTED_ENTITY,
             ),
             Reference(
-                from_entity=self.host_func,
-                to_entity=self.test_class,
+                from_entity=cls.host_func,
+                to_entity=cls.test_class,
                 description="Reference from host_func to Test class",
-                file_path=self.file_path,
+                file_path=cls.file_path,
                 start_line=15,
                 type=ReferenceTypeChoices.NESTED_ENTITY,
             ),
             Reference(
-                from_entity=self.nested_func,
-                to_entity=self.host_func,
+                from_entity=cls.nested_func,
+                to_entity=cls.host_func,
                 description="Reference from nested_func to host_func",
-                file_path=self.file_path,
+                file_path=cls.file_path,
                 start_line=16,
                 type=ReferenceTypeChoices.NESTED_ENTITY,
             ),
             Reference(
-                from_entity=self.nested_nested_func,
-                to_entity=self.nested_func,
+                from_entity=cls.nested_nested_func,
+                to_entity=cls.nested_func,
                 description="Reference from nested_nested_func to nested_func",
-                file_path=self.file_path,
+                file_path=cls.file_path,
                 start_line=17,
                 type=ReferenceTypeChoices.NESTED_ENTITY,
             ),
         ]
         created_references = Reference.objects.bulk_create(references)
         (
-            self.ref_top_func_var1,
-            self.ref_init_method_class,
-            self.ref_host_func_class,
-            self.ref_nested_func_host_func,
-            self.ref_nested_nested_func_nested_func,
+            cls.ref_top_func_var1,
+            cls.ref_init_method_class,
+            cls.ref_host_func_class,
+            cls.ref_nested_func_host_func,
+            cls.ref_nested_nested_func_nested_func,
         ) = created_references
 
-        FileMetadata.generate_metadata_for_project(self.project)
-        return super().setUp()
+        FileMetadata.generate_metadata_for_project(cls.project)
 
     def test_new_file_added(self):
         new_file_source = """
-          from .test_update import Test
+        from .test_update import Test
 
-          def test_function():
-              test_instance = Test()
-              print(test_instance.name)
+        def test_function():
+            test_instance = Test()
+            print(test_instance.name)
         """
         new_file_path = "new_file.py"
         full_path = os.path.join(self.project.root_dir, new_file_path)
@@ -319,4 +320,4 @@ class TestIncrementalUpdate(TestCase):
         self.project.delete()
         project_root = self.project.root_dir
         if os.path.exists(project_root):
-            os.rmdir(project_root)
+            shutil.rmtree(project_root)
