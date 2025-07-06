@@ -18,6 +18,7 @@ class TreeSitterParser:
     identifier_query: Query = None
 
     parser: Parser = None
+    file_path: str = None
 
     def __init__(self, file_path):
         data = None
@@ -28,6 +29,7 @@ class TreeSitterParser:
         self.tree = self.parser.parse(data)
         self.source_code = data
         self.file_lines = data.split(b"\n")
+        self.file_path = file_path
 
     def get_lines(self, start_line: int, end_line: int) -> str:
         start_line = max(1, start_line)
@@ -276,6 +278,7 @@ class TreeSitterParser:
         identifier_capture_dicts = [capture[1] for capture in identifier_captures]
         block_identifiers = [
             (
+                self.file_path,
                 identifier["identifier.name"][0].text.decode("utf-8"),
                 identifier["identifier.name"][0].start_point[0],
                 identifier["identifier.name"][0].start_point[1],
@@ -284,11 +287,15 @@ class TreeSitterParser:
         ]
 
         tasks = []
-        for reference_full_path, start_line_idx, start_col_idx in block_identifiers:
+        for reference_full_path, _, start_line_idx, start_col_idx in block_identifiers:
+            # The identifiers we get here are relative to the block
+            # So we need to offset the line index by the block start line index
             tasks.append(
                 asyncio.create_task(
                     reference_finder.find_definition(
-                        reference_full_path, start_line_idx, start_col_idx
+                        reference_full_path,
+                        start_line_idx + block_start_line_idx,
+                        start_col_idx,
                     )
                 )
             )
