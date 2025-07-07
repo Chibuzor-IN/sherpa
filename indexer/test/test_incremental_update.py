@@ -9,11 +9,35 @@ from unittest.mock import patch, AsyncMock
 
 from contextlib import contextmanager
 
+from django.db import connections
 from django.test import TransactionTestCase
+from django.db.utils import OperationalError
 
 from indexer.constants import ReferenceTypeChoices
 from indexer.models import Entity, FileMetadata, Project, Reference
 from indexer.model_utils.project import ProjectUtil
+
+
+def force_disconnect_all():
+    # Workaround for connections from event loop not being closed properly
+    # This is necessary to ensure that the test database can be dropped after tests.
+    # https://stackoverflow.com/a/57000493
+    def close_sessions(conn):
+        close_sessions_query = """
+            SELECT pg_terminate_backend(pg_stat_activity.pid) FROM pg_stat_activity WHERE
+                datname = current_database() AND
+                pid <> pg_backend_pid();
+        """
+        with conn.cursor() as cursor:
+            try:
+                cursor.execute(close_sessions_query)
+            except OperationalError:
+                # We get kicked out after closing.
+                pass
+
+    for alias in connections:
+        connections[alias].close()
+        close_sessions(connections[alias])
 
 
 # TODO: Maybe move to a separate file if it grows too large.
@@ -526,3 +550,4 @@ class TestIncrementalUpdate(TransactionTestCase):
         project_root = self.project.root_dir
         if os.path.exists(project_root):
             shutil.rmtree(project_root)
+        force_disconnect_all()
