@@ -4,10 +4,12 @@ import time
 import igraph
 import leidenalg as la
 import os
+import pytz
 
 from datetime import datetime
 from typing import Dict, Iterable, List, Optional, Set, Tuple, cast
 
+from django.utils import timezone
 from django.conf import settings
 from django.db import models
 from django.db.models import Q, OuterRef, Exists, QuerySet
@@ -1097,20 +1099,21 @@ class FileMetadata(models.Model):
                 continue
 
             last_modified = datetime.fromtimestamp(os.path.getmtime(full_path))
+            last_modified_utc = timezone.make_aware(last_modified).astimezone(pytz.utc)
             content_hash = hashlib.sha256(open(full_path, "rb").read()).hexdigest()
             if file_path in exisiting_metadata_by_path:
                 existing_metadata = exisiting_metadata_by_path[file_path]
                 if existing_metadata.content_hash == content_hash:
                     continue
 
-                existing_metadata.last_modified = last_modified
+                existing_metadata.last_modified = last_modified_utc
                 existing_metadata.content_hash = content_hash
                 update_file_metadata_list.append(existing_metadata)
             else:
                 file_metadata = FileMetadata(
                     project=project,
                     file_path=file_path,
-                    last_modified=last_modified,
+                    last_modified=last_modified_utc,
                     content_hash=content_hash,
                 )
                 new_file_metadata_list.append(file_metadata)
