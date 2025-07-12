@@ -22,6 +22,7 @@ class EntitySerializer(aserializers.ModelSerializer):
             "type",
             "level",
             "description",
+            "description_summary",
             "references",
             "child_entities",
             "parent_entity",
