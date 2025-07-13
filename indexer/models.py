@@ -207,9 +207,13 @@ class Project(models.Model):
         created_references = Reference.objects.bulk_create(flattened_references)
 
         tasks = []
+        description_semaphore = asyncio.Semaphore(40)
         for reference in created_references:
             if not reference.description:
-                tasks.append(asyncio.create_task(reference.generate_description()))
+                semaphored_generate_description = semaphored_routine(
+                    description_semaphore, reference.generate_description
+                )
+                tasks.append(asyncio.create_task(semaphored_generate_description()))
 
         generated_references = await asyncio.gather(*tasks)
         Reference.objects.bulk_update(generated_references, ["description"])
