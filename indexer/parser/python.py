@@ -6,6 +6,7 @@ from indexer.parser.base import TreeSitterParser
 
 PY_LANGUAGE = Language(tspython.language())
 
+
 class PythonParser(TreeSitterParser):
     class_query = PY_LANGUAGE.query(
         """
@@ -41,6 +42,12 @@ class PythonParser(TreeSitterParser):
                   (tuple (identifier) @variable.name)
                 ]
                 right: (_) @variable.value)))
+        """
+    )
+
+    identifier_query = PY_LANGUAGE.query(
+        """
+        (identifier) @identifier.name
         """
     )
 

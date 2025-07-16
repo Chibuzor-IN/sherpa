@@ -4,15 +4,21 @@ from django.db import migrations, models
 
 
 class Migration(migrations.Migration):
-
     dependencies = [
-        ('indexer', '0006_alter_entity_project'),
+        ("indexer", "0006_alter_entity_project"),
     ]
 
     operations = [
         migrations.AlterField(
-            model_name='reference',
-            name='type',
-            field=models.CharField(choices=[('class_method', 'Class Method'), ('class_inheritance', 'Class Inheritance'), ('function_param', 'Function Param')], max_length=20),
+            model_name="reference",
+            name="type",
+            field=models.CharField(
+                choices=[
+                    ("class_method", "Class Method"),
+                    ("class_inheritance", "Class Inheritance"),
+                    ("function_param", "Function Param"),
+                ],
+                max_length=20,
+            ),
         ),
     ]

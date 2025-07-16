@@ -22,25 +22,26 @@ from graphrag.query.llm.oai.typing import (
 from ollama import AsyncClient
 from ollama import Client
 
+
 class GenericLLM(BaseLLM):
     def __init__(
-            self,
-            max_retries: int = 10,
-            request_timeout: float = 180.0,
-            # TODO: Investigate OPENAI_RETRY_ERROR_TYPES and how it is used
-            retry_error_types: tuple[type[BaseException]] = OPENAI_RETRY_ERROR_TYPES,  # type: ignore
-        ) -> None:
+        self,
+        max_retries: int = 10,
+        request_timeout: float = 180.0,
+        # TODO: Investigate OPENAI_RETRY_ERROR_TYPES and how it is used
+        retry_error_types: tuple[type[BaseException]] = OPENAI_RETRY_ERROR_TYPES,  # type: ignore
+    ) -> None:
         self.client = Client()
         self.aclient = AsyncClient()
         self.model = settings.DEFAULT_LLM_MODEL
         self.max_retries = max_retries
         self.request_timeout = request_timeout
         self.retry_error_types = retry_error_types
-    
+
     def embed(self, text_list: list[str]) -> list[list[float]]:
         response = self.client.embed(model=self.model, input=text_list)
         return response.embeddings
-  
+
     async def aembed(self, text_list: list[str]) -> list[list[float]]:
         return self.embed(text_list)
 
@@ -53,12 +54,14 @@ class GenericLLM(BaseLLM):
     ) -> str:
         """Generate text."""
         if type(messages) == str:
-            messages = [{
-                "content": messages,
-                "role": "user",
-            }]
-        if kwargs.get('max_tokens'):
-            kwargs['num_predict'] = kwargs.pop('max_tokens')
+            messages = [
+                {
+                    "content": messages,
+                    "role": "user",
+                }
+            ]
+        if kwargs.get("max_tokens"):
+            kwargs["num_predict"] = kwargs.pop("max_tokens")
 
         try:
             retryer = Retrying(
@@ -83,7 +86,7 @@ class GenericLLM(BaseLLM):
         else:
             # TODO: why not just throw in this case?
             return ""
-    
+
     def stream_generate(
         self,
         messages: str | list[Any],
@@ -92,13 +95,14 @@ class GenericLLM(BaseLLM):
     ) -> Generator[str, None, None]:
         """Generate text with streaming."""
         if type(messages) == str:
-            messages = [{
-                "content": messages,
-                "role": "user",
-            }]
-        if kwargs.get('max_tokens'):
-            kwargs['num_predict'] = kwargs.pop('max_tokens')
-            
+            messages = [
+                {
+                    "content": messages,
+                    "role": "user",
+                }
+            ]
+        if kwargs.get("max_tokens"):
+            kwargs["num_predict"] = kwargs.pop("max_tokens")
 
         try:
             retryer = Retrying(
@@ -124,7 +128,7 @@ class GenericLLM(BaseLLM):
             return
         else:
             return
-    
+
     async def agenerate(
         self,
         messages: str | list[Any],
@@ -135,13 +139,15 @@ class GenericLLM(BaseLLM):
     ) -> str:
         """Generate text asynchronously."""
         if type(messages) == str:
-            messages = [{
-                "content": messages,
-                "role": "user",
-            }]
-        if kwargs.get('max_tokens'):
-            kwargs['num_predict'] = kwargs.pop('max_tokens')
-            
+            messages = [
+                {
+                    "content": messages,
+                    "role": "user",
+                }
+            ]
+        if kwargs.get("max_tokens"):
+            kwargs["num_predict"] = kwargs.pop("max_tokens")
+
         try:
             retryer = AsyncRetrying(
                 stop=stop_after_attempt(self.max_retries),
@@ -163,7 +169,7 @@ class GenericLLM(BaseLLM):
         else:
             # TODO: why not just throw in this case?
             return ""
-        
+
     async def astream_generate(
         self,
         messages: str | list[Any],
@@ -172,13 +178,15 @@ class GenericLLM(BaseLLM):
     ) -> AsyncGenerator[str, None]:
         """Generate text asynchronously with streaming."""
         if type(messages) == str:
-            messages = [{
-                "content": messages,
-                "role": "user",
-            }]
-        if kwargs.get('max_tokens'):
-            kwargs['num_predict'] = kwargs.pop('max_tokens')
-            
+            messages = [
+                {
+                    "content": messages,
+                    "role": "user",
+                }
+            ]
+        if kwargs.get("max_tokens"):
+            kwargs["num_predict"] = kwargs.pop("max_tokens")
+
         try:
             retryer = AsyncRetrying(
                 stop=stop_after_attempt(self.max_retries),
@@ -200,7 +208,7 @@ class GenericLLM(BaseLLM):
             return
         else:
             return
-        
+
     def _generate(
         self,
         messages: str | list[Any],
@@ -209,14 +217,18 @@ class GenericLLM(BaseLLM):
         **kwargs: Any,
     ) -> str:
         if type(messages) == str:
-            messages = [{
-                "content": messages,
-                "role": "user",
-            }]
+            messages = [
+                {
+                    "content": messages,
+                    "role": "user",
+                }
+            ]
         response_format = kwargs.pop("response_format", None)
         if response_format:
-            kwargs['format'] = 'json'
-        response = self.client.chat(model=self.model, messages=messages, stream=streaming, **kwargs)
+            kwargs["format"] = "json"
+        response = self.client.chat(
+            model=self.model, messages=messages, stream=streaming, **kwargs
+        )
         if streaming:
             full_response = ""
             while True:
@@ -225,7 +237,7 @@ class GenericLLM(BaseLLM):
                     if not chunk:
                         continue
 
-                    delta = chunk.message.content # type: ignore
+                    delta = chunk.message.content  # type: ignore
 
                     full_response += delta
                     if callbacks:
@@ -235,7 +247,9 @@ class GenericLLM(BaseLLM):
                         break
                 except StopIteration:
                     break
-            cleaned_content = re.sub(r"<think>.*?</think>\n?", "", full_response, flags=re.DOTALL)
+            cleaned_content = re.sub(
+                r"<think>.*?</think>\n?", "", full_response, flags=re.DOTALL
+            )
             return cleaned_content.strip()
 
         content = response.message.content or ""
@@ -249,14 +263,18 @@ class GenericLLM(BaseLLM):
         **kwargs: Any,
     ) -> Generator[str, None, None]:
         if type(messages) == str:
-            messages = [{
-                "content": messages,
-                "role": "user",
-            }]
+            messages = [
+                {
+                    "content": messages,
+                    "role": "user",
+                }
+            ]
         response_format = kwargs.pop("response_format", None)
         if response_format:
-            kwargs['format'] = 'json'
-        response = self.client.chat(model=self.model, stream=True, messages=messages, **kwargs)
+            kwargs["format"] = "json"
+        response = self.client.chat(
+            model=self.model, stream=True, messages=messages, **kwargs
+        )
         for chunk in response:
             if not chunk:
                 continue
@@ -277,14 +295,18 @@ class GenericLLM(BaseLLM):
         **kwargs: Any,
     ) -> str:
         if type(messages) == str:
-            messages = [{
-                "content": messages,
-                "role": "user",
-            }]
+            messages = [
+                {
+                    "content": messages,
+                    "role": "user",
+                }
+            ]
         response_format = kwargs.pop("response_format", None)
         if response_format:
-            kwargs['format'] = 'json'
-        response = await self.aclient.chat(model=self.model, messages=messages, stream=streaming, **kwargs)
+            kwargs["format"] = "json"
+        response = await self.aclient.chat(
+            model=self.model, messages=messages, stream=streaming, **kwargs
+        )
         if streaming:
             full_response = ""
             while True:
@@ -303,7 +325,9 @@ class GenericLLM(BaseLLM):
                         break
                 except StopIteration:
                     break
-            cleaned_content = re.sub(r"<think>.*?</think>\n?", "", full_response, flags=re.DOTALL)
+            cleaned_content = re.sub(
+                r"<think>.*?</think>\n?", "", full_response, flags=re.DOTALL
+            )
             return cleaned_content.strip()
 
         content = response.message.content or ""
@@ -317,14 +341,18 @@ class GenericLLM(BaseLLM):
         **kwargs: Any,
     ) -> AsyncGenerator[str, None]:
         if type(messages) == str:
-            messages = [{
-                "content": messages,
-                "role": "user",
-            }]
+            messages = [
+                {
+                    "content": messages,
+                    "role": "user",
+                }
+            ]
         response_format = kwargs.pop("response_format", None)
         if response_format:
-            kwargs['format'] = 'json'
-        response = await self.aclient.chat(model=self.model, messages=messages, stream=True, **kwargs)
+            kwargs["format"] = "json"
+        response = await self.aclient.chat(
+            model=self.model, messages=messages, stream=True, **kwargs
+        )
         async for chunk in response:
             if not chunk:
                 continue

@@ -4,20 +4,29 @@ from django.db import migrations, models
 
 
 class Migration(migrations.Migration):
-
     dependencies = [
-        ('indexer', '0012_alter_entity_content_hash_alter_entity_end_line_and_more'),
+        ("indexer", "0012_alter_entity_content_hash_alter_entity_end_line_and_more"),
     ]
 
     operations = [
         migrations.AddField(
-            model_name='reference',
-            name='weight',
+            model_name="reference",
+            name="weight",
             field=models.IntegerField(default=1),
         ),
         migrations.AlterField(
-            model_name='reference',
-            name='type',
-            field=models.CharField(choices=[('class_method', 'Class Method'), ('class_variable', 'Class Variable'), ('nested_class', 'Nested Class'), ('class_inheritance', 'Class Inheritance'), ('function_param', 'Function Param'), ('entity_reference', 'Entity Reference')], max_length=20),
+            model_name="reference",
+            name="type",
+            field=models.CharField(
+                choices=[
+                    ("class_method", "Class Method"),
+                    ("class_variable", "Class Variable"),
+                    ("nested_class", "Nested Class"),
+                    ("class_inheritance", "Class Inheritance"),
+                    ("function_param", "Function Param"),
+                    ("entity_reference", "Entity Reference"),
+                ],
+                max_length=20,
+            ),
         ),
     ]

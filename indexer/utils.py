@@ -1,6 +1,7 @@
 import hashlib
 import math
 
+
 def compute_resolution_param(n: int) -> float:
     """
     Returns a 'resolution parameter' for a community-detection algorithm
@@ -26,10 +27,11 @@ def compute_resolution_param(n: int) -> float:
     #   final = 0.50 + 0.50 * logistic(x)
     #
     # This yields ~0.50 at n=1 and ~0.99+ by n=50 (close to 1.0).
-    x = (n - 1) / 49.0 * 12.0 - 6.0      # Maps n=1..50 to x=-6..+6
-    sigmoid = 1.0 / (1.0 + math.exp(-x)) # Standard logistic from ~0 to ~1
+    x = (n - 1) / 49.0 * 12.0 - 6.0  # Maps n=1..50 to x=-6..+6
+    sigmoid = 1.0 / (1.0 + math.exp(-x))  # Standard logistic from ~0 to ~1
     # Scale/offset so that it goes from ~0.50 to ~1
     return 0.50 + 0.50 * sigmoid
+
 
 async def asyncify_iter(iter):
     """
@@ -38,11 +40,14 @@ async def asyncify_iter(iter):
     for item in iter:
         yield item
 
+
 def semaphored_routine(semaphore, func):
     async def wrapper(*args, **kwargs):
         async with semaphore:
             return await func(*args, **kwargs)
+
     return wrapper
+
 
 def hexify_string(input_string: str) -> str:
     return hashlib.sha256(input_string.encode()).hexdigest()

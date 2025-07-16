@@ -4,19 +4,18 @@ from django.db import migrations, models
 
 
 class Migration(migrations.Migration):
-
     dependencies = [
-        ('indexer', '0027_alter_userapikey_key_hash'),
+        ("indexer", "0027_alter_userapikey_key_hash"),
     ]
 
     operations = [
         migrations.RemoveField(
-            model_name='project',
-            name='git_origin',
+            model_name="project",
+            name="git_origin",
         ),
         migrations.AddField(
-            model_name='project',
-            name='git_origin_digest',
+            model_name="project",
+            name="git_origin_digest",
             field=models.CharField(max_length=4096, null=True),
         ),
     ]

@@ -4,30 +4,29 @@ from django.db import migrations, models
 
 
 class Migration(migrations.Migration):
-
     dependencies = [
-        ('indexer', '0011_rename_entities_entity_child_entities'),
+        ("indexer", "0011_rename_entities_entity_child_entities"),
     ]
 
     operations = [
         migrations.AlterField(
-            model_name='entity',
-            name='content_hash',
+            model_name="entity",
+            name="content_hash",
             field=models.CharField(max_length=64, null=True),
         ),
         migrations.AlterField(
-            model_name='entity',
-            name='end_line',
+            model_name="entity",
+            name="end_line",
             field=models.IntegerField(null=True),
         ),
         migrations.AlterField(
-            model_name='entity',
-            name='file_path',
+            model_name="entity",
+            name="file_path",
             field=models.CharField(max_length=4096, null=True),
         ),
         migrations.AlterField(
-            model_name='entity',
-            name='start_line',
+            model_name="entity",
+            name="start_line",
             field=models.IntegerField(null=True),
         ),
     ]

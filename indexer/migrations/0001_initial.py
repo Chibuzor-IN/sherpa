@@ -4,29 +4,47 @@ from django.db import migrations, models
 
 
 class Migration(migrations.Migration):
-
     initial = True
 
-    dependencies = [
-    ]
+    dependencies = []
 
     operations = [
         migrations.CreateModel(
-            name='Entity',
+            name="Entity",
             fields=[
-                ('id', models.BigAutoField(auto_created=True, primary_key=True, serialize=False, verbose_name='ID')),
-                ('name', models.CharField(max_length=255)),
-                ('description', models.TextField()),
-                ('file_path', models.CharField(max_length=4096)),
-                ('start_line', models.IntegerField()),
-                ('end_line', models.IntegerField()),
-                ('content_hash', models.CharField(max_length=64)),
-                ('type', models.CharField(choices=[('function', 'Function'), ('class', 'Class'), ('variable', 'Variable'), ('import_block', 'Import Block'), ('code_block', 'Code Block')], max_length=20)),
-                ('created_at', models.DateTimeField(auto_now_add=True)),
-                ('updated_at', models.DateTimeField(auto_now=True)),
+                (
+                    "id",
+                    models.BigAutoField(
+                        auto_created=True,
+                        primary_key=True,
+                        serialize=False,
+                        verbose_name="ID",
+                    ),
+                ),
+                ("name", models.CharField(max_length=255)),
+                ("description", models.TextField()),
+                ("file_path", models.CharField(max_length=4096)),
+                ("start_line", models.IntegerField()),
+                ("end_line", models.IntegerField()),
+                ("content_hash", models.CharField(max_length=64)),
+                (
+                    "type",
+                    models.CharField(
+                        choices=[
+                            ("function", "Function"),
+                            ("class", "Class"),
+                            ("variable", "Variable"),
+                            ("import_block", "Import Block"),
+                            ("code_block", "Code Block"),
+                        ],
+                        max_length=20,
+                    ),
+                ),
+                ("created_at", models.DateTimeField(auto_now_add=True)),
+                ("updated_at", models.DateTimeField(auto_now=True)),
             ],
             options={
-                'verbose_name_plural': 'Entities',
+                "verbose_name_plural": "Entities",
             },
         ),
     ]

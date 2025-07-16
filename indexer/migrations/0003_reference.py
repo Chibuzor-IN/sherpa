@@ -5,18 +5,39 @@ from django.db import migrations, models
 
 
 class Migration(migrations.Migration):
-
     dependencies = [
-        ('indexer', '0002_project_entity_project'),
+        ("indexer", "0002_project_entity_project"),
     ]
 
     operations = [
         migrations.CreateModel(
-            name='Reference',
+            name="Reference",
             fields=[
-                ('id', models.BigAutoField(auto_created=True, primary_key=True, serialize=False, verbose_name='ID')),
-                ('from_entity', models.ForeignKey(on_delete=django.db.models.deletion.CASCADE, related_name='references', to='indexer.entity')),
-                ('to_entity', models.ForeignKey(on_delete=django.db.models.deletion.CASCADE, related_name='referenced_by', to='indexer.entity')),
+                (
+                    "id",
+                    models.BigAutoField(
+                        auto_created=True,
+                        primary_key=True,
+                        serialize=False,
+                        verbose_name="ID",
+                    ),
+                ),
+                (
+                    "from_entity",
+                    models.ForeignKey(
+                        on_delete=django.db.models.deletion.CASCADE,
+                        related_name="references",
+                        to="indexer.entity",
+                    ),
+                ),
+                (
+                    "to_entity",
+                    models.ForeignKey(
+                        on_delete=django.db.models.deletion.CASCADE,
+                        related_name="referenced_by",
+                        to="indexer.entity",
+                    ),
+                ),
             ],
         ),
     ]

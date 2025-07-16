@@ -5,24 +5,35 @@ from django.db import migrations, models
 
 
 class Migration(migrations.Migration):
-
     dependencies = [
-        ('indexer', '0001_initial'),
+        ("indexer", "0001_initial"),
     ]
 
     operations = [
         migrations.CreateModel(
-            name='Project',
+            name="Project",
             fields=[
-                ('id', models.BigAutoField(auto_created=True, primary_key=True, serialize=False, verbose_name='ID')),
-                ('name', models.CharField(max_length=255)),
-                ('root_dir', models.CharField(max_length=4096)),
+                (
+                    "id",
+                    models.BigAutoField(
+                        auto_created=True,
+                        primary_key=True,
+                        serialize=False,
+                        verbose_name="ID",
+                    ),
+                ),
+                ("name", models.CharField(max_length=255)),
+                ("root_dir", models.CharField(max_length=4096)),
             ],
         ),
         migrations.AddField(
-            model_name='entity',
-            name='project',
-            field=models.ForeignKey(default=None, on_delete=django.db.models.deletion.CASCADE, to='indexer.project'),
+            model_name="entity",
+            name="project",
+            field=models.ForeignKey(
+                default=None,
+                on_delete=django.db.models.deletion.CASCADE,
+                to="indexer.project",
+            ),
             preserve_default=False,
         ),
     ]

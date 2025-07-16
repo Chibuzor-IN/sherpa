@@ -4,21 +4,29 @@ from django.db import migrations, models
 
 
 class Migration(migrations.Migration):
-
     dependencies = [
-        ('indexer', '0008_entity_level_alter_reference_type'),
+        ("indexer", "0008_entity_level_alter_reference_type"),
     ]
 
     operations = [
         migrations.AddField(
-            model_name='reference',
-            name='description',
-            field=models.TextField(default=''),
+            model_name="reference",
+            name="description",
+            field=models.TextField(default=""),
             preserve_default=False,
         ),
         migrations.AlterField(
-            model_name='reference',
-            name='type',
-            field=models.CharField(choices=[('class_method', 'Class Method'), ('class_variable', 'Class Variable'), ('class_inheritance', 'Class Inheritance'), ('function_param', 'Function Param'), ('entity_reference', 'Entity Reference')], max_length=20),
+            model_name="reference",
+            name="type",
+            field=models.CharField(
+                choices=[
+                    ("class_method", "Class Method"),
+                    ("class_variable", "Class Variable"),
+                    ("class_inheritance", "Class Inheritance"),
+                    ("function_param", "Function Param"),
+                    ("entity_reference", "Entity Reference"),
+                ],
+                max_length=20,
+            ),
         ),
     ]

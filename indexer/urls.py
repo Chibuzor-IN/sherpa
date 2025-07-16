@@ -8,9 +8,9 @@ urlpatterns = []
 
 # TODO: Consider making new app for product API
 router = routers.SimpleRouter(trailing_slash=False)
-router.register(r'projects', ProjectViewset, basename='projects')
+router.register(r"projects", ProjectViewset, basename="projects")
 urlpatterns += router.urls
 
 urlpatterns += [
-    path('validate-key/', AuthView.as_view(), name='auth'),
+    path("validate-key/", AuthView.as_view(), name="auth"),
 ]

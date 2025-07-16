@@ -4,16 +4,17 @@ from django.db import migrations, models
 
 
 class Migration(migrations.Migration):
-
     dependencies = [
-        ('indexer', '0003_reference'),
+        ("indexer", "0003_reference"),
     ]
 
     operations = [
         migrations.AddField(
-            model_name='reference',
-            name='type',
-            field=models.IntegerField(choices=[(0, 'Class Method'), (1, 'Class Inheritance')], default=None),
+            model_name="reference",
+            name="type",
+            field=models.IntegerField(
+                choices=[(0, "Class Method"), (1, "Class Inheritance")], default=None
+            ),
             preserve_default=False,
         ),
     ]

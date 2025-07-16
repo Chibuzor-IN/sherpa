@@ -4,15 +4,14 @@ from django.db import migrations, models
 
 
 class Migration(migrations.Migration):
-
     dependencies = [
-        ('indexer', '0013_reference_weight_alter_reference_type'),
+        ("indexer", "0013_reference_weight_alter_reference_type"),
     ]
 
     operations = [
         migrations.AddField(
-            model_name='entity',
-            name='description_summary',
+            model_name="entity",
+            name="description_summary",
             field=models.TextField(null=True),
         ),
     ]
