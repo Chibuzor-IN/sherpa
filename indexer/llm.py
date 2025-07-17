@@ -12,6 +12,8 @@ from openai.types.beta.thread_create_params import Message
 
 
 class LLM:
+    default_model = "gpt-4.1-nano-2025-04-14"
+
     @classmethod
     def client(cls):
         toss = random.randint(0, 1)
