@@ -535,6 +535,16 @@ class Entity(models.Model):
         return os.path.join(self.project.root_dir, self.file_path)
 
     @property
+    def parent_id(self) -> Optional[int]:
+        parent_qs = cast(QuerySet[Entity], self.parent_entities.all())
+        if parent_qs:
+            return parent_qs[0].pk
+
+    @property
+    def child_entity_ids(self) -> List[int]:
+        return list(self.child_entities.values_list("id", flat=True))
+
+    @property
     def all_nested_entities(self):
         return Entity.objects.filter(
             project=self.project,
