@@ -1048,6 +1048,37 @@ class Conversation(models.Model):
             for turn in self.recent_turns
         ]
 
+    @staticmethod
+    def serialize_turns(turns: QuerySet["ConversationTurn"]) -> List[Dict[str, str]]:
+        """
+        Serialize a queryset of ConversationTurn objects.
+        """
+        return [
+            {
+                "role": turn.role,
+                "content": turn.content,
+            }
+            for turn in turns
+        ]
+
+    def get_recent_turns(self, limit: int = 5) -> QuerySet["ConversationTurn"]:
+        """
+        Get the most recent conversation turns.
+        """
+        return self.turns.order_by("created_at")[:limit]
+
+    def get_serialized_recent_turns(self, limit: int = 5) -> List[Dict[str, str]]:
+        """
+        Get the most recent conversation turns serialized.
+        """
+        return [
+            {
+                "role": turn.role,
+                "content": turn.content,
+            }
+            for turn in self.get_recent_turns(limit)
+        ]
+
     def add_turn(self, role: "ConversationTurn.ConversationRole", content: str):
         """
         Add a new turn to the conversation.
