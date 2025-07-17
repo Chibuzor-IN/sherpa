@@ -251,7 +251,7 @@ class QueryAgent:
             "- Synthesizing the information you found into a concise answer\n"
             "- If you are not sure about the answer, you ask for more information from your colleague\n"
             "- If you are not able to find the answer, you let your colleague know\n"
-            "= For every answer, ensure you answer only the question asked and nothing more.\n"
+            "- For every answer, ensure you answer only the question asked and nothing more.\n"
         )
         # TODO
         # - Add support for adding references to entities in the answer
