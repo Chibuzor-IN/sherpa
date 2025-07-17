@@ -248,7 +248,7 @@ class QueryAgent:
                 pk=entity_id, project_id=self.project_id, level=0
             )
             parser = DynamicParserSelector.select_parser(entity.full_path)
-            entity_code = parser.get_lines(entity.start_line - 1, entity.end_line - 1)
+            entity_code = parser.get_lines(entity.start_line, entity.end_line)
             return entity_code
 
         return read_entity_code
