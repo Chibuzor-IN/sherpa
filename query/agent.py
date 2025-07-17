@@ -1,16 +1,16 @@
-from typing import Optional
+from typing import List, Optional
 
 from agents import Agent, function_tool, Runner
 
 from django.db.models import DecimalField, ExpressionWrapper, F, Q
 
 from indexer.llm import LLM
-from indexer.models import Entity, Reference
+from indexer.models import Conversation, ConversationTurn, Entity, Reference
+
+from indexer.parser.selector import DynamicParserSelector
 
 from pgvector.django import CosineDistance
 from pydantic import BaseModel
-
-from indexer.parser.selector import DynamicParserSelector
 
 
 class EntityModel(BaseModel):
@@ -30,6 +30,42 @@ class ReferenceModel(BaseModel):
     to_entity_id: int
     description: str
     type: str
+
+
+class ChatSession:
+    def __init__(self, session_id: int):
+        self.session_id = session_id
+        self.conversation = Conversation.objects.get(pk=session_id)
+
+    async def get_items(self, limit: int | None = None) -> List[dict]:
+        # Retrieve conversation history for the session
+        return self.conversation.get_serialized_recent_turns(limit)
+
+    async def add_items(self, items: List[dict]) -> None:
+        # Store new items for the session
+        turns = [
+            ConversationTurn(
+                conversation=self.conversation,
+                role=ConversationTurn.ConversationRole.ASSISTANT,
+                content=item["content"],
+            )
+            for item in items
+        ]
+        ConversationTurn.objects.bulk_create(turns)
+
+    async def pop_item(self) -> dict | None:
+        # Remove and return the most recent item from the session
+        last_item = self.conversation.get_recent_turns(1)
+        if not last_item:
+            return None
+
+        last_item.delete()
+        serialized_turns = Conversation.serialize_turns(last_item)
+        return serialized_turns[0]
+
+    async def clear_session(self) -> None:
+        # Clear all items for the session
+        self.conversation.delete()
 
 
 class QueryAgent:
@@ -217,7 +253,7 @@ class QueryAgent:
 
         return read_entity_code
 
-    def get_query_agent(self) -> Agent:
+    def get_query_agent(self, conversation_id: int) -> Agent:
         """
         Create and return a QueryAgent with the necessary tools.
 
@@ -262,9 +298,10 @@ class QueryAgent:
             instructions=system_prompt,
             tools=tools,
             model=LLM.default_model,
+            session=ChatSession(conversation_id),
         )
 
-    async def query(self, query: str) -> str:
+    async def query(self, query: str, conversation_id: int) -> str:
         """
         Run the QueryAgent with the provided query.
 
@@ -274,6 +311,6 @@ class QueryAgent:
         Returns:
             str: The response from the QueryAgent.
         """
-        agent = self.get_query_agent()
+        agent = self.get_query_agent(conversation_id)
         result = await Runner.run(agent, input=query)
         return result.final_output
