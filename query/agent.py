@@ -1,8 +1,11 @@
-from typing import List, Optional
+from typing import List, Optional, cast
 
-from agents import Agent, function_tool, Runner
+from agents import Agent, TResponseInputItem, function_tool, Runner
+from openai.types.responses.response_input_item_param import Message
+
 
 from django.db.models import DecimalField, ExpressionWrapper, F, Q
+from django.contrib.postgres.search import SearchVector, SearchQuery, SearchRank
 
 from indexer.llm import LLM
 from indexer.models import Conversation, ConversationTurn, Entity, Reference
@@ -37,23 +40,57 @@ class ChatSession:
         self.session_id = session_id
         self.conversation = Conversation.objects.get(pk=session_id)
 
-    async def get_items(self, limit: int | None = None) -> List[dict]:
+    async def get_items(self, limit: int | None = None) -> List[TResponseInputItem]:
         # Retrieve conversation history for the session
         return self.conversation.get_serialized_recent_turns(limit)
 
-    async def add_items(self, items: List[dict]) -> None:
-        # Store new items for the session
-        turns = [
-            ConversationTurn(
-                conversation=self.conversation,
-                role=ConversationTurn.ConversationRole.ASSISTANT,
-                content=item["content"],
-            )
-            for item in items
-        ]
+    async def add_items(self, items: List[TResponseInputItem]) -> None:
+        turns = []
+        for item in items:
+            item_type = item.get("type", "message")
+            match item_type:
+                case "message":
+                    message_item = cast(Message, item)
+                    role = (
+                        ConversationTurn.ConversationRole.USER
+                        if message_item["role"] == "user"
+                        else ConversationTurn.ConversationRole.ASSISTANT
+                    )
+                    turns.append(
+                        ConversationTurn(
+                            conversation=self.conversation,
+                            role=role,
+                            content=message_item["content"],
+                            turn_type=ConversationTurn.TurnType.MESSAGE,
+                            metadata=message_item
+                            if role == ConversationTurn.ConversationRole.ASSISTANT
+                            else None,
+                        )
+                    )
+                case "function_call_output":
+                    turns.append(
+                        ConversationTurn(
+                            conversation=self.conversation,
+                            role=ConversationTurn.ConversationRole.ASSISTANT,
+                            metadata=item,
+                            turn_type=ConversationTurn.TurnType.FUNCTION_CALL_OUTPUT,
+                        )
+                    )
+                case "function_call":
+                    turns.append(
+                        ConversationTurn(
+                            conversation=self.conversation,
+                            role=ConversationTurn.ConversationRole.ASSISTANT,
+                            metadata=item,
+                            turn_type=ConversationTurn.TurnType.FUNCTION_CALL,
+                        )
+                    )
+                case _:
+                    raise ValueError(f"Unsupported item type: {type(item)}")
+
         ConversationTurn.objects.bulk_create(turns)
 
-    async def pop_item(self) -> dict | None:
+    async def pop_item(self) -> TResponseInputItem | None:
         # Remove and return the most recent item from the session
         last_item = self.conversation.get_recent_turns(1)
         if not last_item:
@@ -152,14 +189,19 @@ class QueryAgent:
                 list[EntityModel]: A list of entities that match the tokens.
             """
             entities_qs = Entity.objects.filter(project_id=self.project_id)
-            query = Q()
-            for token in tokens:
-                query |= Q(name__icontains=token.lower()) | Q(
-                    description__icontains=token.lower()
-                )
+            vector = (
+                SearchVector("name", weight="A")
+                + SearchVector("description_summary", weight="B")
+                + SearchVector("description", weight="C")
+            )
+            query = SearchQuery(" | ".join(tokens))
 
-            entity_by_tokens = entities_qs.filter(query).distinct()
-            entity_by_tokens = entity_by_tokens[:40]
+            entity_by_tokens = (
+                entities_qs.annotate(rank=SearchRank(vector, query))
+                .filter(rank__gt=0.1)
+                .order_by("-rank")
+            )
+            entity_by_tokens = entity_by_tokens[:10]
 
             return [QueryAgent.serialize_entity(entity) for entity in entity_by_tokens]
 
@@ -253,7 +295,7 @@ class QueryAgent:
 
         return read_entity_code
 
-    def get_query_agent(self, conversation_id: int) -> Agent:
+    def get_query_agent(self) -> Agent:
         """
         Create and return a QueryAgent with the necessary tools.
 
@@ -299,7 +341,6 @@ class QueryAgent:
             instructions=system_prompt,
             tools=tools,
             model=LLM.default_model,
-            session=ChatSession(conversation_id),
         )
 
     async def query(self, query: str, conversation_id: int) -> str:
@@ -312,6 +353,7 @@ class QueryAgent:
         Returns:
             str: The response from the QueryAgent.
         """
-        agent = self.get_query_agent(conversation_id)
-        result = await Runner.run(agent, input=query)
+        agent = self.get_query_agent()
+        session = ChatSession(conversation_id)
+        result = await Runner.run(agent, input=query, session=session)
         return result.final_output
