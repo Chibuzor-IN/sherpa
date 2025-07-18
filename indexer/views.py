@@ -12,9 +12,7 @@ from indexer.authentication import APIKeyAuthentication
 from indexer.models import Conversation, Project
 from indexer.serializers import MinimalProjectSerializer, ProjectSerializer
 
-from query.engine import QueryEngine
-
-from graphrag.query.context_builder.conversation_history import ConversationHistory
+from query.agent import QueryAgent
 
 
 class AuthView(APIView):
@@ -85,18 +83,12 @@ class ProjectViewset(aviewsets.ModelViewSet):
             conversation = Conversation.objects.create(
                 project_visibility=project_visibility
             )
-        serialized_history = conversation.serialized_recent_turns
-        conversation_history = ConversationHistory.from_list(serialized_history)
 
         query = request.data.get("query")
         mode = request.data.get("mode", "simple")
         assert mode == "simple", "Only simple mode is supported for now"
 
-        qe = QueryEngine(project.id)
-        answer = await qe.aquery(
-            query, method=mode, conversation_history=conversation_history
-        )
-        conversation.add_turn(role="user", content=query)
-        conversation.add_turn(role="assistant", content=answer)
+        query_agent = QueryAgent(project.pk)
+        answer = await query_agent.query(query, conversation.pk)
 
         return Response({"answer": answer})
