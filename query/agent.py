@@ -340,7 +340,6 @@ class QueryAgent:
         # TODO
         # - Add support for adding references to entities in the answer
         # - Add more formatting instructions
-        # - Think about ranking and filtering entities based on their relevance to the query for token search
 
         return Agent(
             name="QueryAgent",
