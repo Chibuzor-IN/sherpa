@@ -56,11 +56,17 @@ class ChatSession:
                         if message_item["role"] == "user"
                         else ConversationTurn.ConversationRole.ASSISTANT
                     )
+                    content = message_item["content"]
+                    content_str = (
+                        content
+                        if isinstance(content, str)
+                        else content[0].get("text", "")
+                    )
                     turns.append(
                         ConversationTurn(
                             conversation=self.conversation,
                             role=role,
-                            content=message_item["content"],
+                            content=content_str,
                             turn_type=ConversationTurn.TurnType.MESSAGE,
                             metadata=message_item
                             if role == ConversationTurn.ConversationRole.ASSISTANT
