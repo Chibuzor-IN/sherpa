@@ -1071,13 +1071,7 @@ class Conversation(models.Model):
         """
         Get the most recent conversation turns serialized.
         """
-        return [
-            {
-                "role": turn.role,
-                "content": turn.content,
-            }
-            for turn in self.get_recent_turns(limit)
-        ]
+        return [turn.serialize() for turn in self.get_recent_turns(limit)]
 
     def add_turn(self, role: "ConversationTurn.ConversationRole", content: str):
         """
@@ -1093,15 +1087,39 @@ class ConversationTurn(models.Model):
         USER = "user"
         ASSISTANT = "assistant"
 
+    class TurnType(models.TextChoices):
+        MESSAGE = "message"
+        FUNCTION_CALL = "function_call"
+        FUNCTION_CALL_OUTPUT = "function_call_output"
+
+    turn_type = models.CharField(
+        max_length=20, choices=TurnType.choices, default=TurnType.MESSAGE
+    )
+    metadata = models.JSONField(null=True, blank=True)
     conversation = models.ForeignKey(
         Conversation, on_delete=models.CASCADE, related_name="turns"
     )
     role = models.CharField(max_length=255, choices=ConversationRole.choices)
-    content = models.TextField()
+    content = models.TextField(null=True, blank=True)
     created_at = models.DateTimeField(auto_now_add=True)
 
     def __str__(self):
         return f"{self.role}: {self.content}"
+
+    def serialize(self) -> Dict[str, str]:
+        """
+        Serialize the conversation turn.
+        """
+        if (
+            self.turn_type == ConversationTurn.TurnType.MESSAGE
+            and self.role == ConversationTurn.ConversationRole.USER
+        ):
+            return {
+                "role": self.role,
+                "content": self.content,
+            }
+        else:
+            return self.metadata
 
 
 class FileMetadata(models.Model):
