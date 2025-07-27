@@ -545,6 +545,25 @@ class Entity(models.Model):
         return list(self.child_entities.values_list("id", flat=True))
 
     @property
+    def scope(self) -> List[str]:
+        curr_nesting_entity = self.get_nesting_entity()
+        if not curr_nesting_entity:
+            return []
+
+        parent_scope = curr_nesting_entity.scope
+        result = parent_scope + [
+            f"{curr_nesting_entity.type}:{curr_nesting_entity.name}"
+        ]
+        return result
+
+    @property
+    def scope_str(self) -> str:
+        """
+        Returns the scope of the entity as a string.
+        """
+        return "->".join(self.scope)
+
+    @property
     def all_nested_entities(self):
         return Entity.objects.filter(
             project=self.project,
@@ -579,6 +598,20 @@ class Entity(models.Model):
         )
 
         return top_level_nested_entities
+
+    def get_nesting_entity(self) -> Optional["Entity"]:
+        file_entities = Entity.objects.filter(
+            project=self.project, file_path=self.file_path
+        )
+        nesting_entities = (
+            file_entities.filter(
+                start_line__lte=self.start_line, end_line__gte=self.end_line
+            )
+            .exclude(pk=self.pk)
+            .order_by("-start_line")
+        )
+
+        return nesting_entities.first()
 
     async def generate_descriptions(self):
         assert self.level == 0, "This method should only be called for level 0 entities"

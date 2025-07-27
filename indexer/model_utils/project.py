@@ -5,12 +5,62 @@ from typing import Dict, List, Tuple
 
 from django.db.models import Q
 
-from indexer.models import Project, Entity, FileMetadata, Reference
+from indexer.models import Entity, FileMetadata, Project, Reference
 from indexer.parser.base import TreeSitterParser
 from indexer.parser.selector import DynamicParserSelector
 
 
 class ProjectUtil:
+    @staticmethod
+    def _get_entity_scope_pairs(entities: List[Entity]) -> List[Tuple[Entity, str]]:
+        """
+        Generate a list of tuples where each tuple contains an entity and its scope string.
+        A scope string is a string representation of the entity's enclosing scope.
+        But this is used for entities that have not been saved to the database yet and
+        so we can't use scope_str directly.
+        The entities list here are all level 0
+        """
+
+        sorted_by_start_line_entities: List[Entity] = sorted(
+            entities, key=lambda e: e.start_line
+        )
+
+        entity_scope_pairs: List[Tuple[Entity, List[str]]] = []
+        scope_stack: List[Tuple[Entity, str]] = []
+
+        def get_entity_scope_str(entity: Entity) -> str:
+            return f"{entity.type}:{entity.name}"
+
+        for entity in sorted_by_start_line_entities:
+            last_entity, last_entity_containing_scope = None, ""
+            is_nested_under_last_entity = False
+            while scope_stack and not is_nested_under_last_entity:
+                last_entity, last_entity_containing_scope = scope_stack.pop()
+                is_nested_under_last_entity = entity.start_line in range(
+                    last_entity.start_line, last_entity.end_line
+                ) and entity.end_line in range(
+                    last_entity.start_line, last_entity.end_line + 1
+                )
+
+            last_entity_scope_str = (
+                get_entity_scope_str(last_entity) if last_entity else ""
+            )
+            current_entity_containing_scope = ""
+            if is_nested_under_last_entity:
+                current_entity_containing_scope = (
+                    f"{last_entity_containing_scope}->{last_entity_scope_str}"
+                    if last_entity_containing_scope
+                    else last_entity_scope_str
+                )
+                entity_scope_pairs.append((entity, current_entity_containing_scope))
+                scope_stack.append((last_entity, last_entity_containing_scope))
+            else:
+                entity_scope_pairs.append((entity, ""))
+
+            scope_stack.append((entity, current_entity_containing_scope))
+
+        return entity_scope_pairs
+
     @staticmethod
     async def incremental_index(project: Project):
         # Here, we want to get the index diff for the project in terms of:
@@ -67,7 +117,10 @@ class ProjectUtil:
             new_entities.extend(file_entities)
 
         print(
-            f"New files: {len(new_files)}, Updated files: {len(updated_files)}, Deleted files: {len(deleted_files)}"
+            f"New files: {len(new_files)}, Updated files: {len(updated_files)}, Deleted files: {len(deleted_files)}",
+            f"New files paths: {new_files}",
+            f"Updated files paths: {[file.file_path for file in updated_files]}",
+            f"Deleted files paths: {list(deleted_files)}",
         )
         # Index updated files
         # Hard updated entities are those that actually have a change in content
@@ -77,14 +130,19 @@ class ProjectUtil:
         deleted_entity_ids = set()
 
         project_entities = Entity.objects.filter(project=project)
-        existing_entities_by_path_and_name: Dict[Tuple[str, str], Entity] = {}
+        existing_level_zero_entities_by_name_path_and_scope: Dict[
+            Tuple[str, str, str], Entity
+        ] = {}
         entities_by_file_path: Dict[str, List[Entity]] = {}
 
         for entity in project_entities:
             if entity.file_path not in entities_by_file_path:
                 entities_by_file_path[entity.file_path] = []
             entities_by_file_path[entity.file_path].append(entity)
-            existing_entities_by_path_and_name[(entity.file_path, entity.name)] = entity
+            if entity.level == 0:
+                existing_level_zero_entities_by_name_path_and_scope[
+                    (entity.name, entity.file_path, entity.scope_str)
+                ] = entity
 
         for file in updated_files:
             file_path = file.file_path
@@ -92,14 +150,22 @@ class ProjectUtil:
             deleted_file_entity_ids = set(
                 [entity.pk for entity in entities_by_file_path.get(file_path, [])]
             )
-            for entity in file_entities:
+            entity_scope_pairs = ProjectUtil._get_entity_scope_pairs(file_entities)
+            for entity, entity_scope_str in entity_scope_pairs:
                 if (
-                    entity.file_path,
                     entity.name,
-                ) in existing_entities_by_path_and_name:
-                    existing_entity = existing_entities_by_path_and_name[
-                        (entity.file_path, entity.name)
-                    ]
+                    entity.file_path,
+                    entity_scope_str,
+                ) in existing_level_zero_entities_by_name_path_and_scope:
+                    existing_entity = (
+                        existing_level_zero_entities_by_name_path_and_scope[
+                            (
+                                entity.name,
+                                entity.file_path,
+                                entity_scope_str,
+                            )
+                        ]
+                    )
                     deleted_file_entity_ids.remove(existing_entity.pk)
                     if existing_entity.content_hash == entity.content_hash:
                         if (
