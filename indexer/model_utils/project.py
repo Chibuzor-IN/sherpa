@@ -255,9 +255,9 @@ class ProjectUtil:
         FileMetadata.generate_metadata_for_project(project)
 
         # Of the updated entities, we need to regenerate their references
-        project_entities = Entity.objects.filter(project=project)
+        base_project_entities = Entity.objects.filter(project=project, level=0)
         entities_by_full_path_and_start_line: Dict[Tuple[str, int], List[Entity]] = {}
-        for entity in project_entities:
+        for entity in base_project_entities:
             if (
                 entity.full_path,
                 entity.start_line,
