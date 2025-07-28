@@ -535,6 +535,35 @@ class Entity(models.Model):
         return os.path.join(self.project.root_dir, self.file_path)
 
     @property
+    def parent_id(self) -> Optional[int]:
+        parent_qs = cast(QuerySet[Entity], self.parent_entities.all())
+        if parent_qs:
+            return parent_qs[0].pk
+
+    @property
+    def child_entity_ids(self) -> List[int]:
+        return list(self.child_entities.values_list("id", flat=True))
+
+    @property
+    def scope(self) -> List[str]:
+        curr_nesting_entity = self.get_nesting_entity()
+        if not curr_nesting_entity:
+            return []
+
+        parent_scope = curr_nesting_entity.scope
+        result = parent_scope + [
+            f"{curr_nesting_entity.type}:{curr_nesting_entity.name}"
+        ]
+        return result
+
+    @property
+    def scope_str(self) -> str:
+        """
+        Returns the scope of the entity as a string.
+        """
+        return "->".join(self.scope)
+
+    @property
     def all_nested_entities(self):
         return Entity.objects.filter(
             project=self.project,
@@ -569,6 +598,20 @@ class Entity(models.Model):
         )
 
         return top_level_nested_entities
+
+    def get_nesting_entity(self) -> Optional["Entity"]:
+        file_entities = Entity.objects.filter(
+            project=self.project, file_path=self.file_path
+        )
+        nesting_entities = (
+            file_entities.filter(
+                start_line__lte=self.start_line, end_line__gte=self.end_line
+            )
+            .exclude(pk=self.pk)
+            .order_by("-start_line")
+        )
+
+        return nesting_entities.first()
 
     async def generate_descriptions(self):
         assert self.level == 0, "This method should only be called for level 0 entities"
@@ -1038,6 +1081,31 @@ class Conversation(models.Model):
             for turn in self.recent_turns
         ]
 
+    @staticmethod
+    def serialize_turns(turns: QuerySet["ConversationTurn"]) -> List[Dict[str, str]]:
+        """
+        Serialize a queryset of ConversationTurn objects.
+        """
+        return [
+            {
+                "role": turn.role,
+                "content": turn.content,
+            }
+            for turn in turns
+        ]
+
+    def get_recent_turns(self, limit: int = 5) -> QuerySet["ConversationTurn"]:
+        """
+        Get the most recent conversation turns.
+        """
+        return self.turns.order_by("created_at")[:limit]
+
+    def get_serialized_recent_turns(self, limit: int = 5) -> List[Dict[str, str]]:
+        """
+        Get the most recent conversation turns serialized.
+        """
+        return [turn.serialize() for turn in self.get_recent_turns(limit)]
+
     def add_turn(self, role: "ConversationTurn.ConversationRole", content: str):
         """
         Add a new turn to the conversation.
@@ -1052,15 +1120,39 @@ class ConversationTurn(models.Model):
         USER = "user"
         ASSISTANT = "assistant"
 
+    class TurnType(models.TextChoices):
+        MESSAGE = "message"
+        FUNCTION_CALL = "function_call"
+        FUNCTION_CALL_OUTPUT = "function_call_output"
+
+    turn_type = models.CharField(
+        max_length=20, choices=TurnType.choices, default=TurnType.MESSAGE
+    )
+    metadata = models.JSONField(null=True, blank=True)
     conversation = models.ForeignKey(
         Conversation, on_delete=models.CASCADE, related_name="turns"
     )
     role = models.CharField(max_length=255, choices=ConversationRole.choices)
-    content = models.TextField()
+    content = models.TextField(null=True, blank=True)
     created_at = models.DateTimeField(auto_now_add=True)
 
     def __str__(self):
         return f"{self.role}: {self.content}"
+
+    def serialize(self) -> Dict[str, str]:
+        """
+        Serialize the conversation turn.
+        """
+        if (
+            self.turn_type == ConversationTurn.TurnType.MESSAGE
+            and self.role == ConversationTurn.ConversationRole.USER
+        ):
+            return {
+                "role": self.role,
+                "content": self.content,
+            }
+        else:
+            return self.metadata
 
 
 class FileMetadata(models.Model):

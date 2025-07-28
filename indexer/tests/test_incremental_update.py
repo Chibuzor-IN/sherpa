@@ -326,6 +326,8 @@ class TestIncrementalUpdate(TransactionTestCase):
                     ),  # referenced in another_func at line insert_idx+1
                 ],
             }
+            original_entities = Entity.objects.filter(file_path=self.file_path)
+            orignal_entity_id_set = set(original_entities.values_list("id", flat=True))
             with parsing_mocks(
                 reference_by_path_and_coordinates, reference_list_by_definition
             ):
@@ -345,6 +347,11 @@ class TestIncrementalUpdate(TransactionTestCase):
                 "another_func",
             }
             entities = Entity.objects.filter(file_path=self.file_path)
+            new_entity_id_set = set(entities.values_list("id", flat=True))
+            self.assertTrue(
+                orignal_entity_id_set.issubset(new_entity_id_set),
+                "Original entities should still exist after incremental update.",
+            )
             entity_names = set(entities.values_list("name", flat=True))
             self.assertEqual(
                 entity_names,
