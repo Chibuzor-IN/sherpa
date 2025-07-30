@@ -45,6 +45,7 @@ class Project(models.Model):
         TYPESCRIPT = "ts", "TypeScript"
         TSX = "tsx", "TypeScript React"
         JSX = "jsx", "JavaScript React"
+        GOLANG = "go", "Go"
 
     language_type = models.CharField(
         max_length=200,
@@ -512,6 +513,8 @@ class Entity(models.Model):
         CLASS = "class"
         VARIABLE = "variable"
         INTERFACE = "interface"
+        STRUCT = "struct"
+        TYPE = "type"
         HIGHER_LEVEL_ENTITY = "higher_level_entity"
 
     type = models.CharField(max_length=20, choices=Type.choices)
@@ -743,11 +746,43 @@ class Entity(models.Model):
             for interface in parser.get_interfaces()
         ]
 
+        structs = [
+            Entity(
+                project=project,
+                name=struct["name"],
+                file_path=relative_file_path,
+                start_line=struct["start_line"],
+                end_line=struct["end_line"],
+                start_col=struct["start_col"],
+                content_hash=hashlib.sha256(struct["definition"].encode()).hexdigest(),
+                type=Entity.Type.STRUCT,
+            )
+            for struct in parser.get_structs()
+        ]
+
+        types = [
+            Entity(
+                project=project,
+                name=type_data["name"],
+                file_path=relative_file_path,
+                start_line=type_data["start_line"],
+                end_line=type_data["end_line"],
+                start_col=type_data["start_col"],
+                content_hash=hashlib.sha256(
+                    type_data["definition"].encode()
+                ).hexdigest(),
+                type=Entity.Type.TYPE,
+            )
+            for type_data in parser.get_types()
+        ]
+
         data = []
         data.extend(functions)
         data.extend(classes)
         data.extend(variables)
         data.extend(interfaces)
+        data.extend(structs)
+        data.extend(types)
 
         return data
 
