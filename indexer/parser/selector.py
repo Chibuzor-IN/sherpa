@@ -1,4 +1,5 @@
 from indexer.parser.base import TreeSitterParser
+from indexer.parser.go import GoParser
 from indexer.parser.js import JSXParser, TSXParser
 from indexer.parser.python import PythonParser
 
@@ -10,6 +11,7 @@ class DynamicParserSelector:
         "ts": TSXParser,
         "jsx": JSXParser,
         "tsx": TSXParser,
+        "go": GoParser,
     }
 
     parser_class = None
