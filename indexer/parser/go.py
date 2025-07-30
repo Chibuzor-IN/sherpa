@@ -1,11 +1,13 @@
-import tree_sitter_go as tsgo
 import os
-
-from tree_sitter import Language, Parser
 from typing import Any, Dict, List
 
-from indexer.parser.base import TreeSitterParser
+import tree_sitter_go as tsgo
+
+from tree_sitter import Language, Parser
+
 from indexer.constants import ReferenceTypeChoices
+
+from indexer.parser.base import TreeSitterParser
 from indexer.reference_finder import ReferenceFinder
 
 GO_LANGUAGE = Language(tsgo.language())
@@ -40,29 +42,9 @@ class GoParser(TreeSitterParser):
 
     type_query = GO_LANGUAGE.query(
         """
-        (
-          (type_declaration
-            (type_spec
-              name: (type_identifier) @type.name
-              type: (_) @type.body
-            )
-          )
-        )
-        """
-    )
-
-    interface_query = GO_LANGUAGE.query(
-        """
-        (
-          (type_declaration
-            (type_spec
-              name: (type_identifier) @interface.name
-              type: (interface_type
-                (method_spec_list) @interface.body
-              )
-            )
-          )
-        )
+        (type_spec
+          name: (type_identifier) @entity.name
+          type: [(interface_type) (struct_type)] @entity.body)
         """
     )
 
