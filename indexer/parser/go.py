@@ -43,8 +43,8 @@ class GoParser(TreeSitterParser):
     type_query = GO_LANGUAGE.query(
         """
         (type_spec
-          name: (type_identifier) @entity.name
-          type: [(interface_type) (struct_type)] @entity.body)
+          name: (type_identifier) @type.name
+          type: [(interface_type) (struct_type)] @type.body)
         """
     )
 
