@@ -97,7 +97,7 @@ class ProjectViewset(aviewsets.ModelViewSet):
             created_at__gte=now
         )
         recent_function_call_outputs = recent_turns.filter(
-            type=ConversationTurn.TurnType.FUNCTION_CALL_OUTPUT
+            turn_type=ConversationTurn.TurnType.FUNCTION_CALL_OUTPUT
         ).order_by("created_at")
 
         serialized_function_call_outputs = [
