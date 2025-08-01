@@ -1,8 +1,6 @@
 from typing import cast
 
-from django.db.models import QuerySet
 from django.shortcuts import get_object_or_404
-from django.utils import timezone
 
 from adrf import viewsets as aviewsets
 from rest_framework import decorators
@@ -11,7 +9,7 @@ from rest_framework.views import APIView
 from rest_framework.permissions import IsAuthenticated
 
 from indexer.authentication import APIKeyAuthentication
-from indexer.models import Conversation, ConversationTurn, Project
+from indexer.models import Conversation, Project
 from indexer.serializers import MinimalProjectSerializer, ProjectSerializer
 
 from query.agent import QueryAgent
@@ -90,23 +88,12 @@ class ProjectViewset(aviewsets.ModelViewSet):
         mode = request.data.get("mode", "simple")
         assert mode == "simple", "Only simple mode is supported for now"
 
-        now = timezone.now()
         query_agent = QueryAgent(project.pk)
         answer = await query_agent.query(query, conversation.pk)
-        recent_turns = cast(QuerySet[ConversationTurn], conversation.turns).filter(
-            created_at__gte=now
-        )
-        recent_function_call_outputs = recent_turns.filter(
-            turn_type=ConversationTurn.TurnType.FUNCTION_CALL_OUTPUT
-        ).order_by("created_at")
-
-        serialized_function_call_outputs = [
-            turn.serialize() for turn in recent_function_call_outputs
-        ]
 
         return Response(
             {
-                "answer": answer,
-                "function_call_outputs": serialized_function_call_outputs,
+                "answer": answer.text,
+                "relevant_entity_ids": answer.relevant_entity_ids,
             }
         )

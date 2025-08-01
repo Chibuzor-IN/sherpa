@@ -35,6 +35,11 @@ class ReferenceModel(BaseModel):
     type: str
 
 
+class QueryAnswer(BaseModel):
+    text: str
+    relevant_entity_ids: List[int]
+
+
 class ChatSession:
     def __init__(self, session_id: int):
         self.session_id = session_id
@@ -336,6 +341,9 @@ class QueryAgent:
             "- If you are not sure about the answer, you ask for more information from your colleague\n"
             "- If you are not able to find the answer, you let your colleague know\n"
             "- For every answer, ensure you answer only the question asked and nothing more.\n"
+            "- Your responses should be in the form of a JSON object with the following fields:\n"
+            "  - 'answer': The answer to the question\n"
+            "  - 'relevant_entity_ids': A list of IDs of entities that are relevant to the answer\n"
         )
         # TODO
         # - Add support for adding references to entities in the answer
@@ -346,9 +354,10 @@ class QueryAgent:
             instructions=system_prompt,
             tools=tools,
             model=LLM.default_model,
+            output_type=QueryAnswer,
         )
 
-    async def query(self, query: str, conversation_id: int) -> str:
+    async def query(self, query: str, conversation_id: int) -> QueryAnswer:
         """
         Run the QueryAgent with the provided query.
 
@@ -361,4 +370,4 @@ class QueryAgent:
         agent = self.get_query_agent()
         session = ChatSession(conversation_id)
         result = await Runner.run(agent, input=query, session=session)
-        return result.final_output
+        return cast(QueryAnswer, result.final_output)
