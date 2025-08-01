@@ -15,6 +15,8 @@ class TreeSitterParser:
     function_query: Query = None
     top_level_variable_query: Query = None
     interface_query: Query = None
+    struct_query: Query = None
+    type_query: Query = None
     identifier_query: Query = None
 
     parser: Parser = None
@@ -39,7 +41,9 @@ class TreeSitterParser:
         return lines
 
     def get_classes(self):
-        # TODO: Collapse get_classes and get_functions into a single method
+        if not self.class_query:
+            return []
+
         captures = self.class_query.matches(self.tree.root_node)
         class_dicts = [capture[1] for capture in captures]
 
@@ -66,6 +70,9 @@ class TreeSitterParser:
         return parsed_classes
 
     def get_functions(self):
+        if not self.function_query:
+            return []
+
         captures = self.function_query.matches(self.tree.root_node)
         function_dicts = [capture[1] for capture in captures]
 
@@ -94,6 +101,9 @@ class TreeSitterParser:
     def get_top_level_variables(self):
         # This method is supposed to return all the variables defined in the file
         # that are not nested under any other entity
+        if not self.top_level_variable_query:
+            return []
+
         captures = self.top_level_variable_query.matches(self.tree.root_node)
         variable_dicts = [capture[1] for capture in captures]
 
@@ -150,6 +160,64 @@ class TreeSitterParser:
 
         parsed_interfaces = list(map(process_interface_data, interface_dicts))
         return parsed_interfaces
+
+    def get_structs(self):
+        if not self.struct_query:
+            return []
+
+        captures = self.struct_query.matches(self.tree.root_node)
+        struct_dicts = [capture[1] for capture in captures]
+
+        def process_struct_data(struct_data):
+            name = struct_data["struct.name"][0].text.decode("utf-8")
+            start_line = struct_data["struct.name"][0].start_point[0] + 1
+            end_line = struct_data["struct.body"][0].end_point[0] + 1
+            start_col = struct_data["struct.name"][0].start_point[1] + 1
+            struct_body = "\n".join(
+                [
+                    line.decode("utf-8")
+                    for line in self.file_lines[start_line - 1 : end_line + 1]
+                ]
+            )
+            return {
+                "name": name,
+                "start_line": start_line,
+                "end_line": end_line,
+                "start_col": start_col,
+                "definition": struct_body,
+            }
+
+        parsed_structs = list(map(process_struct_data, struct_dicts))
+        return parsed_structs
+
+    def get_types(self):
+        if not self.type_query:
+            return []
+
+        captures = self.type_query.matches(self.tree.root_node)
+        type_dicts = [capture[1] for capture in captures]
+
+        def process_type_data(type_data):
+            name = type_data["type.name"][0].text.decode("utf-8")
+            start_line = type_data["type.name"][0].start_point[0] + 1
+            end_line = type_data["type.body"][0].end_point[0] + 1
+            start_col = type_data["type.name"][0].start_point[1] + 1
+            type_body = "\n".join(
+                [
+                    line.decode("utf-8")
+                    for line in self.file_lines[start_line - 1 : end_line + 1]
+                ]
+            )
+            return {
+                "name": name,
+                "start_line": start_line,
+                "end_line": end_line,
+                "start_col": start_col,
+                "definition": type_body,
+            }
+
+        parsed_types = list(map(process_type_data, type_dicts))
+        return parsed_types
 
     @classmethod
     def find_node_by_position_and_text(

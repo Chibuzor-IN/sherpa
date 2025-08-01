@@ -17,6 +17,7 @@ class LSPWorker:
         "ts": ["typescript-language-server", "--stdio"],
         "tsx": ["typescript-language-server", "--stdio"],
         "jsx": ["typescript-language-server", "--stdio"],
+        "go": ["gopls"],
     }
 
     extension_to_language_id_map = {
@@ -27,6 +28,7 @@ class LSPWorker:
         "json": "json",
         "yaml": "yaml",
         "py": "python",
+        "go": "go",
     }
 
     result_futures_map: Dict[Tuple[str, str, str], Future[list]] = {}
@@ -252,8 +254,8 @@ class ReferenceFinder:
         definition_start_col_idx: int,
         retries=0,
     ):
+        worker = self.get_worker_for_path(definition_full_path)
         try:
-            worker = self.get_worker_for_path(definition_full_path)
             if not worker.file_has_symbols(definition_full_path):
                 self.index_file(definition_full_path)
                 # Allow some time for the LSP server to process the file
