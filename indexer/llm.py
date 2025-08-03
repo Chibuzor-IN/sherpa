@@ -7,7 +7,7 @@ from typing import Any, Dict, List, Literal, cast
 
 from django.conf import settings
 
-from openai import OpenAI, AsyncOpenAI
+from openai import OpenAI, APITimeoutError, AsyncOpenAI
 from openai.types.beta.thread_create_params import Message
 
 
@@ -94,9 +94,14 @@ class LLM:
                 return data
 
             return chat_response
+        except APITimeoutError as e:
+            if retry < 3:
+                backoff_time = 2**retry
+                await asyncio.sleep(backoff_time)
+                return await cls.aprompt(prompt_str, output_format, model, retry + 1)
+            raise e
         except Exception as e:
             if retry < 3:
-                await asyncio.sleep(2 * retry)  # Exponential backoff
                 return await cls.aprompt(prompt_str, output_format, model, retry + 1)
             raise e
 
