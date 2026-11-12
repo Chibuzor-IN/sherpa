@@ -1,5 +1,8 @@
 install:
 	pip install -r requirements.txt --break-system-packages
+#	Stack graph reference finder (Python projects). Must be a release build:
+#	debug builds are ~10x slower.
+	cd indexer/stack_graph && maturin develop --release
 # 	LSP Servers
 	npm install -g typescript-language-server typescript
 	go install golang.org/x/tools/gopls@latest

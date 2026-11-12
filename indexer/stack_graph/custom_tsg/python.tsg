@@ -824,6 +824,26 @@ inherit .parent_module
   attr (@first_param.output) push_node = @first_param
 }
 
+; decorated method definition (@classmethod, @property, @override, ...)
+; Same as above: bind the first parameter (self/cls) to the class.
+(class_definition
+    body: (block
+            (decorated_definition
+                definition: (function_definition
+                    parameters:
+                        (parameters . (identifier) @first_param)
+                    body: (block) @method_body
+                )
+            )
+         )
+)
+{
+  edge @first_param.def -> @first_param.class_self_scope
+  edge @first_param.class_member_attr_scope -> @first_param.output
+  edge @first_param.output -> @method_body.after_scope
+  attr (@first_param.output) push_node = @first_param
+}
+
 [
   (parameters        (_) @param) @params
   (lambda_parameters (_) @param) @params

@@ -1,12 +1,22 @@
 import asyncio
 import heapq
+import os
 import subprocess
 
 from asyncio import Future, Queue
 from typing import Dict, List, Tuple
 from urllib.parse import unquote
 
+import stack_graph
 from pylspclient import LspClient, LspEndpoint, JsonRpcEndpoint
+
+# Seconds allowed per stack graph operation. A references query resolves every
+# reference to the symbol across the project at once, so it gets the most time.
+STACK_GRAPH_INDEX_TIMEOUT = float(os.environ.get("SHERPA_SG_INDEX_TIMEOUT", "30"))
+STACK_GRAPH_QUERY_TIMEOUT = float(os.environ.get("SHERPA_SG_QUERY_TIMEOUT", "60"))
+STACK_GRAPH_DEFINITION_TIMEOUT = float(
+    os.environ.get("SHERPA_SG_DEFINITION_TIMEOUT", "5")
+)
 
 
 class LSPWorker:
@@ -199,7 +209,7 @@ class LSPWorker:
             self.process_queue_task.cancel()
 
 
-class ReferenceFinder:
+class LSPReferenceFinder:
     root_path: str = ""
     project_name: str = ""
     project_type: str = ""
@@ -323,3 +333,141 @@ class ReferenceFinder:
         for worker in self.workers:
             worker.cleanup()
         self.workers.clear()
+
+
+class StackGraphReferenceFinder:
+    """
+    Reference finder backed by stack graphs (indexer/stack_graph).
+
+    The whole project lives in one in-memory graph. Files are added with
+    index_file; references/definitions are resolved on demand and cached per
+    symbol inside the graph. Calls run in a worker thread (the Rust side releases
+    the GIL) so the event loop keeps serving LLM calls meanwhile.
+    """
+
+    extensions_by_project_type = {"py": (".py",)}
+
+    def __init__(self, project_name: str, root_path: str, project_type: str):
+        if not hasattr(stack_graph, "ProjectGraph"):
+            raise RuntimeError(
+                "The installed stack_graph module is out of date; rebuild it with "
+                "`cd indexer/stack_graph && maturin develop --release`"
+            )
+        self.project_name = project_name
+        self.root_path = root_path
+        self.project_type = project_type
+        self.extensions = self.extensions_by_project_type[project_type]
+        self.graph = stack_graph.ProjectGraph(project_type)
+
+    def _relative_path(self, full_path: str) -> str:
+        return os.path.relpath(full_path, self.root_path)
+
+    def index_file(self, file_path: str):
+        if not file_path.endswith(self.extensions):
+            return
+        try:
+            self.graph.index_file(
+                file_path, self._relative_path(file_path), STACK_GRAPH_INDEX_TIMEOUT
+            )
+        except ValueError as e:
+            # The file's graph may be partial; references through it can be missed.
+            print(f"Stack graph could not fully index {file_path}: {e}")
+
+    async def find_references(
+        self,
+        definition_full_path: str,
+        definition_start_line_idx: int,
+        definition_start_col_idx: int,
+    ) -> List[Tuple[int, str]]:
+        references, complete = await asyncio.to_thread(
+            self.graph.find_references,
+            self._relative_path(definition_full_path),
+            definition_start_line_idx,
+            definition_start_col_idx,
+            STACK_GRAPH_QUERY_TIMEOUT,
+        )
+        if not complete:
+            print(
+                f"Timed out resolving references to {definition_full_path}:"
+                f"{definition_start_line_idx + 1} after {STACK_GRAPH_QUERY_TIMEOUT}s; "
+                f"results are partial ({len(references)} found)"
+            )
+        return [
+            (line_idx, os.path.join(self.root_path, relative_path))
+            for relative_path, line_idx, _ in references
+        ]
+
+    async def find_definition(
+        self,
+        reference_full_path: str,
+        reference_start_line_idx: int,
+        reference_start_col_idx: int,
+    ) -> Tuple[str, int] | None:
+        definition = await asyncio.to_thread(
+            self.graph.find_definition,
+            self._relative_path(reference_full_path),
+            reference_start_line_idx,
+            reference_start_col_idx,
+            STACK_GRAPH_DEFINITION_TIMEOUT,
+        )
+        if not definition:
+            return None
+        relative_path, line_idx, _ = definition
+        return (os.path.join(self.root_path, relative_path), line_idx)
+
+    def cleanup(self):
+        self.graph = None
+
+
+class ReferenceFinder:
+    """
+    Finds references/definitions for a project, picking the backend by language:
+    stack graphs for Python, LSP servers for everything else.
+    Set SHERPA_REFERENCE_BACKEND=lsp to force the LSP backend.
+    """
+
+    def __init__(
+        self,
+        project_name: str,
+        root_path: str,
+        project_type: str,
+        **kwargs,
+    ):
+        use_stack_graph = (
+            project_type in StackGraphReferenceFinder.extensions_by_project_type
+            and os.environ.get("SHERPA_REFERENCE_BACKEND", "").lower() != "lsp"
+        )
+        if use_stack_graph:
+            self.backend = StackGraphReferenceFinder(
+                project_name, root_path, project_type
+            )
+        else:
+            self.backend = LSPReferenceFinder(
+                project_name, root_path, project_type, **kwargs
+            )
+
+    def index_file(self, file_path: str):
+        return self.backend.index_file(file_path)
+
+    async def find_references(
+        self,
+        definition_full_path: str,
+        definition_start_line_idx: int,
+        definition_start_col_idx: int,
+    ) -> List[Tuple[int, str]]:
+        return await self.backend.find_references(
+            definition_full_path, definition_start_line_idx, definition_start_col_idx
+        )
+
+    async def find_definition(
+        self,
+        reference_full_path: str,
+        reference_start_line_idx: int,
+        reference_start_col_idx: int,
+    ) -> Tuple[str, int] | None:
+        return await self.backend.find_definition(
+            reference_full_path, reference_start_line_idx, reference_start_col_idx
+        )
+
+    def cleanup(self):
+        self.backend.cleanup()
