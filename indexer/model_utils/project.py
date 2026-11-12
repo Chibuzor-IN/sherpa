@@ -8,6 +8,7 @@ from django.db.models import Q
 from indexer.models import Entity, FileMetadata, Project, Reference
 from indexer.parser.base import TreeSitterParser
 from indexer.parser.selector import DynamicParserSelector
+from indexer.utils import is_ignored
 
 
 class ProjectUtil:
@@ -81,7 +82,14 @@ class ProjectUtil:
         updated_files: List[FileMetadata] = []
 
         for root, directories, files in os.walk(project_root):
-            directories[:] = [d for d in directories if d not in project.ignore_list]
+            directories[:] = [
+                d
+                for d in directories
+                if not is_ignored(
+                    os.path.relpath(os.path.join(root, d), project_root),
+                    project.ignore_list,
+                )
+            ]
             print(
                 "Walking through directory:",
                 root,
@@ -91,10 +99,12 @@ class ProjectUtil:
                 files,
             )
             for file_name in files:
-                if file_name in project.ignore_list:
+                full_path = os.path.join(root, file_name)
+                if is_ignored(
+                    os.path.relpath(full_path, project_root), project.ignore_list
+                ):
                     print(f"Ignoring file: {file_name} in {root}")
                     continue
-                full_path = os.path.join(root, file_name)
                 parser = DynamicParserSelector.select_parser(full_path)
                 rel_path = os.path.relpath(full_path, project_root)
                 if rel_path not in existing_files_by_path:

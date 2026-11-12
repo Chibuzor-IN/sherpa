@@ -25,6 +25,7 @@ from indexer.utils import (
     asyncify_iter,
     compute_resolution_param,
     hexify_string,
+    is_ignored,
     semaphored_routine,
 )
 
@@ -103,7 +104,9 @@ class Project(models.Model):
 
     async def summarise_level_zero_entities(self):
         level_zero_entities = Entity.objects.filter(project=self, level=0)
-        semaphore = asyncio.Semaphore(40)
+        # LLM-bound: match the global LLM concurrency (SHERPA_LLM_CONCURRENCY) so this
+        # phase isn't capped below it.
+        semaphore = asyncio.Semaphore(LLM.max_concurrent_requests)
         tasks = []
         for entity in level_zero_entities:
             semaphored_generate_descriptions = semaphored_routine(
@@ -116,16 +119,22 @@ class Project(models.Model):
             updated_entities, ["description", "description_summary"]
         )
 
+    def _unignored_items(self, folder_full_path: str) -> List[str]:
+        return [
+            item
+            for item in os.listdir(folder_full_path)
+            if not is_ignored(
+                os.path.relpath(os.path.join(folder_full_path, item), self.root_dir),
+                self.ignore_list,
+            )
+        ]
+
     def parse_folder(self, folder_path) -> List["Entity"]:
         """
         Parse a folder and generate entities.
         """
         folder_full_path = os.path.join(self.root_dir, folder_path)
-        dir_items = [
-            item
-            for item in os.listdir(folder_full_path)
-            if item not in self.ignore_list
-        ]
+        dir_items = self._unignored_items(folder_full_path)
 
         file_results = []
         folder_results = []
@@ -154,11 +163,7 @@ class Project(models.Model):
         Parse a folder and generate entities.
         """
         folder_full_path = os.path.join(self.root_dir, folder_path)
-        dir_items = [
-            item
-            for item in os.listdir(folder_full_path)
-            if item not in self.ignore_list
-        ]
+        dir_items = self._unignored_items(folder_full_path)
 
         for item in dir_items:
             item_path = os.path.join(folder_full_path, item)
@@ -208,7 +213,7 @@ class Project(models.Model):
         created_references = Reference.objects.bulk_create(flattened_references)
 
         tasks = []
-        description_semaphore = asyncio.Semaphore(40)
+        description_semaphore = asyncio.Semaphore(LLM.max_concurrent_requests)
         for reference in created_references:
             if not reference.description:
                 semaphored_generate_description = semaphored_routine(
@@ -360,7 +365,7 @@ class Project(models.Model):
             .distinct()
         )
 
-        semaphore = asyncio.Semaphore(40)
+        semaphore = asyncio.Semaphore(LLM.max_concurrent_requests)
         semaphored_parse_partition = semaphored_routine(semaphore, self.parse_partition)
         all_tasks = []
         entities_to_ignore = ignore_id_set or set()

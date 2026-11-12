@@ -2,6 +2,19 @@
  "repo": "django/django",
  "indexed_commit": "9ffd4eae2ce7a7100c98f681e2b6ab818df384a4",
  "note": "Each task's gold spans are byte-identical at indexed_commit to its own base_commit, and its reference patch applies cleanly at indexed_commit.",
+ "ignore_list": [
+  "__pycache__",
+  ".git",
+  "env",
+  "node_modules",
+  "tests",
+  "docs",
+  "scripts",
+  "extras",
+  "js_tests",
+  "django/contrib/*/migrations",
+  "django/conf/app_template"
+ ],
  "tasks": [
   {
    "instance_id": "SWE-Bench-Verified__python__maintenance__bugfix__f3695f8d",

@@ -1,5 +1,33 @@
+import fnmatch
 import hashlib
 import math
+import os
+
+from typing import Iterable
+
+
+def is_ignored(relative_path: str, ignore_list: Iterable[str]) -> bool:
+    """
+    Whether a project-relative path is excluded by the project's ignore list.
+
+    - A bare name ("node_modules", "tests") matches a file or directory with that name at
+      any depth.
+    - An entry containing "/" is a glob matched against the whole relative path, so it
+      can target specific locations: "django/contrib/*/migrations" skips app migrations
+      but keeps "django/db/migrations".
+
+    A path is also ignored when any of its parent directories is.
+    """
+    parts = os.path.normpath(relative_path).replace(os.sep, "/").split("/")
+    prefixes = ["/".join(parts[: i + 1]) for i in range(len(parts))]
+    for entry in ignore_list:
+        entry = entry.strip("/")
+        if "/" in entry:
+            if any(fnmatch.fnmatchcase(prefix, entry) for prefix in prefixes):
+                return True
+        elif entry in parts:
+            return True
+    return False
 
 
 def compute_resolution_param(n: int) -> float:
