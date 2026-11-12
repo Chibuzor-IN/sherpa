@@ -1,0 +1,41 @@
+{% extends "admin/base_site.html" %}
+{% load i18n static admin_urls %}
+
+{% block extrastyle %}
+  {{ block.super }}
+  <style>
+    #visualiser-root {
+      position: relative;
+      width: 100%;
+      height: calc(100vh - 220px);
+      min-height: 500px;
+      border: 1px solid var(--hairline-color, #ddd);
+      border-radius: 8px;
+      overflow: hidden;
+      background: #fafafa;
+    }
+    #visualiser-root .react-flow__node { color: #010101; }
+    .visualiser-help { color: var(--body-quiet-color, #666); margin-bottom: 8px; }
+  </style>
+{% endblock %}
+
+{% block breadcrumbs %}
+<div class="breadcrumbs">
+  <a href="{% url 'admin:index' %}">{% translate 'Home' %}</a>
+  &rsaquo; <a href="{% url 'admin:app_list' app_label=opts.app_label %}">{{ opts.app_config.verbose_name }}</a>
+  &rsaquo; <a href="{% url opts|admin_urlname:'changelist' %}">{{ opts.verbose_name_plural|capfirst }}</a>
+  &rsaquo; <a href="{% url opts|admin_urlname:'change' original.pk %}">{{ original|truncatewords:"18" }}</a>
+  &rsaquo; {% translate 'Visualise' %}
+</div>
+{% endblock %}
+
+{% block content %}
+<p class="visualiser-help">
+  {{ visualiser_data.project.entities|length }} entities.
+  Click a node to see its connections and details, double-click a node in the overlay to zoom into it,
+  and zoom all the way out to go back up a level.
+</p>
+<div id="visualiser-root"></div>
+{{ visualiser_data|json_script:"visualiser-data" }}
+<script src="{% static 'indexer/admin-visualiser.js' %}"></script>
+{% endblock %}
