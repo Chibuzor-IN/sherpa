@@ -1,113 +1,144 @@
 import asyncio
-import random
-import json
 import os
+import random
+import weakref
 
-from typing import Any, Dict, List, Literal, cast
+from functools import cache
+from typing import Any, Dict, List, Literal, Optional, Type, TypeVar, cast
 
+import anthropic
 from django.conf import settings
+from openai import OpenAI, AsyncOpenAI
+from pydantic import BaseModel
 
-from openai import OpenAI, APITimeoutError, AsyncOpenAI
-from openai.types.beta.thread_create_params import Message
+T = TypeVar("T", bound=BaseModel)
+
+Effort = Literal["low", "medium", "high", "xhigh", "max"]
+
+
+class LLMRefusalError(Exception):
+    pass
+
+
+class CommunitySummary(BaseModel):
+    name: str
+    description: str
 
 
 class LLM:
-    default_model = "gpt-4.1-nano-2025-04-14"
+    # Cheapest current-generation Claude model; used for all chat/agent calls.
+    default_model = "claude-haiku-5-5"
+    max_tokens = 16000
+    # Upper bound on in-flight Claude requests across the whole process. Indexing
+    # fans out per entity and per reference; without a global cap the nested
+    # gathers fire thousands of requests at once and time out.
+    max_concurrent_requests = int(os.environ.get("SHERPA_LLM_CONCURRENCY", "32"))
+    _semaphores: "weakref.WeakKeyDictionary[asyncio.AbstractEventLoop, asyncio.Semaphore]" = weakref.WeakKeyDictionary()
 
     @classmethod
-    def client(cls):
-        toss = random.randint(0, 1)
-        key = (
-            os.environ.get("OPENAI_API_KEY")
-            if toss == 0
-            else os.environ.get("OPENAI_API_KEY_2")
-        )
-        return OpenAI(api_key=key)
+    def _semaphore(cls) -> asyncio.Semaphore:
+        loop = asyncio.get_running_loop()
+        if loop not in cls._semaphores:
+            cls._semaphores[loop] = asyncio.Semaphore(cls.max_concurrent_requests)
+        return cls._semaphores[loop]
+
+    @staticmethod
+    def _claude_api_key() -> Optional[str]:
+        # None falls back to the SDK's default credential resolution (ANTHROPIC_API_KEY, ...).
+        return os.environ.get("CLAUDE_API_KEY") or None
 
     @classmethod
-    def aclient(cls):
-        toss = random.randint(0, 1)
-        key = (
+    @cache
+    def client(cls) -> anthropic.Anthropic:
+        return anthropic.Anthropic(api_key=cls._claude_api_key(), max_retries=4)
+
+    @classmethod
+    @cache
+    def aclient(cls) -> anthropic.AsyncAnthropic:
+        return anthropic.AsyncAnthropic(api_key=cls._claude_api_key(), max_retries=4)
+
+    # Embeddings stay on OpenAI: Anthropic does not offer an embeddings API.
+    @staticmethod
+    def _openai_api_key() -> Optional[str]:
+        return (
             os.environ.get("OPENAI_API_KEY")
-            if toss == 0
+            if random.randint(0, 1) == 0
             else os.environ.get("OPENAI_API_KEY_2")
         )
-        return AsyncOpenAI(api_key=key)
+
+    @classmethod
+    def embedding_client(cls) -> OpenAI:
+        return OpenAI(api_key=cls._openai_api_key())
+
+    @classmethod
+    def aembedding_client(cls) -> AsyncOpenAI:
+        return AsyncOpenAI(api_key=cls._openai_api_key())
 
     @classmethod
     def build_prompt(
         cls,
         prompt_str: str,
-        output_format: Literal["str", "json"] = "str",
-        model="gpt-4.1-nano-2025-04-14",
-    ) -> str | Dict[str, Any]:
-        messages = [Message(content=prompt_str, role="user")]
-        model_kwargs = {
-            "model": model,
-            "messages": messages,
-            "seed": 1,
+        model: Optional[str] = None,
+        effort: Effort = "low",
+    ) -> Dict[str, Any]:
+        return {
+            "model": model or cls.default_model,
+            "max_tokens": cls.max_tokens,
+            "output_config": {"effort": effort},
+            "messages": [{"role": "user", "content": prompt_str}],
         }
-        if output_format == "json":
-            model_kwargs["response_format"] = {"type": "json_object"}
 
-        return model_kwargs
+    @staticmethod
+    def _check_refusal(message: Any) -> None:
+        if message.stop_reason == "refusal":
+            raise LLMRefusalError(str(message.stop_details))
+
+    @classmethod
+    def _text(cls, message: Any) -> str:
+        cls._check_refusal(message)
+        return "".join(b.text for b in message.content if b.type == "text")
+
+    @classmethod
+    def _parsed(cls, message: Any) -> Any:
+        cls._check_refusal(message)
+        return message.parsed_output
 
     @classmethod
     def prompt(
         cls,
         prompt_str: str,
-        output_format: Literal["str", "json"] = "str",
-        model="gpt-4.1-nano-2025-04-14",
-        retry=0,
-    ) -> str | Dict[str, Any]:
-        try:
-            model_kwargs = cls.build_prompt(prompt_str, output_format, model)
-            completion = cls.client().chat.completions.create(**model_kwargs)
-            chat_response = cast(str, completion.choices[0].message.content)
-
-            if output_format == "json":
-                data = json.loads(chat_response)
-                return data
-
-            return chat_response
-        except Exception as e:
-            if retry < 3:
-                return cls.prompt(prompt_str, output_format, model, retry + 1)
-            raise e
+        response_model: Optional[Type[T]] = None,
+        model: Optional[str] = None,
+        effort: Effort = "low",
+    ) -> str | T:
+        kwargs = cls.build_prompt(prompt_str, model, effort)
+        if response_model is not None:
+            return cls._parsed(
+                cls.client().messages.parse(**kwargs, output_format=response_model)
+            )
+        return cls._text(cls.client().messages.create(**kwargs))
 
     @classmethod
     async def aprompt(
         cls,
         prompt_str: str,
-        output_format: Literal["str", "json"] = "str",
-        model="gpt-4.1-nano-2025-04-14",
-        retry=0,
-    ) -> str | Dict[str, Any]:
-        model_kwargs = cls.build_prompt(prompt_str, output_format, model)
-        try:
-            completion = await cls.aclient().chat.completions.create(**model_kwargs)
-
-            chat_response = cast(str, completion.choices[0].message.content)
-
-            if output_format == "json":
-                data = json.loads(chat_response)
-                return data
-
-            return chat_response
-        except APITimeoutError as e:
-            if retry < 3:
-                backoff_time = 2**retry
-                await asyncio.sleep(backoff_time)
-                return await cls.aprompt(prompt_str, output_format, model, retry + 1)
-            raise e
-        except Exception as e:
-            if retry < 3:
-                return await cls.aprompt(prompt_str, output_format, model, retry + 1)
-            raise e
+        response_model: Optional[Type[T]] = None,
+        model: Optional[str] = None,
+        effort: Effort = "low",
+    ) -> str | T:
+        kwargs = cls.build_prompt(prompt_str, model, effort)
+        async with cls._semaphore():
+            if response_model is not None:
+                return cls._parsed(
+                    await cls.aclient().messages.parse(
+                        **kwargs, output_format=response_model
+                    )
+                )
+            return cls._text(await cls.aclient().messages.create(**kwargs))
 
     @classmethod
     def get_embedding_vectors(cls, text: List[str]) -> List[List[float]]:
-        response = cls.client().embeddings.create(
+        response = cls.embedding_client().embeddings.create(
             input=text,
             # TODO: Move to constant
             model=settings.EMBEDDING_VECTOR_MODEL,
@@ -119,7 +150,7 @@ class LLM:
 
     @classmethod
     async def aget_embedding_vectors(cls, text: List[str]) -> List[List[float]]:
-        response = await cls.aclient().embeddings.create(
+        response = await cls.aembedding_client().embeddings.create(
             input=text,
             # TODO: Move to constant
             model=settings.EMBEDDING_VECTOR_MODEL,
@@ -189,29 +220,19 @@ class LLM:
         and name the community.
         Try to understand the description and come up with a concise name that captures the essence of the community
         {community_description}.
-        Return a JSON object in this format {{
-          'name': 'Community Name',
-          'description': 'Community Description'
-        }}
         """
             if is_higher_level
             else f"""
         Look at the following community description and give a semantic summary of what it does in not more than 50 words
         and name the community
-        If the community is clustered around a particular class, just return the 
+        If the community is clustered around a particular class, just return the
         name of the class
         {community_description}.
-        Return a JSON object in this format {{
-          'name': 'Community Name',
-          'description': 'Community Description'
-        }}
         """
         )
 
-        data = await cls.aprompt(
-            prompt, output_format="json", model="gpt-4.1-mini-2025-04-14"
+        data = cast(
+            CommunitySummary,
+            await cls.aprompt(prompt, response_model=CommunitySummary),
         )
-        name = data["name"]
-        description = data.get("description", community_description)
-
-        return name, description
+        return data.name, data.description or community_description

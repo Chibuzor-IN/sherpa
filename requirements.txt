@@ -1,6 +1,7 @@
 adrf==0.1.9
 aiofiles==24.1.0
 aiolimiter==1.2.1
+anthropic==2.8.0
 annotated-types==0.7.0
 anyio==4.8.0
 anytree==2.12.1
@@ -99,7 +100,6 @@ numba==0.61.0
 numpy==1.26.4
 ollama==0.4.7
 openai==1.97.0
-openai-agents==0.2.0
 overrides==7.7.0
 packaging==24.2
 pandas==2.2.3
