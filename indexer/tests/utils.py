@@ -1,3 +1,4 @@
+import hashlib
 import textwrap
 
 from contextlib import contextmanager
@@ -74,6 +75,12 @@ def parsing_mocks(
     ):
         return f"Stub summary for {source.get('name')} <-> {target.get('name')} with {len(reference_list)} refs"
 
+    async def summarise_community_stub(description, is_higher_level=False):
+        return (
+            f"Stub community {hashlib.sha256(description.encode()).hexdigest()[:8]}",
+            f"Stub community description for: {description[:40]}...",
+        )
+
     with (
         patch("indexer.reference_finder.ReferenceFinder") as MockReferenceFinder,
         patch("indexer.models.ReferenceFinder", MockReferenceFinder),
@@ -89,6 +96,10 @@ def parsing_mocks(
         patch(
             "indexer.llm.LLM.summarise_entity_description",
             new=AsyncMock(side_effect=summarise_entity_description_stub),
+        ),
+        patch(
+            "indexer.llm.LLM.summarise_community",
+            new=AsyncMock(side_effect=summarise_community_stub),
         ),
         patch(
             "indexer.llm.LLM.summarise_reference_list_between_concepts",
