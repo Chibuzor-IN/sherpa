@@ -67,9 +67,6 @@ def parsing_mocks(
     async def summarise_entity_stub(name, type_, definition_lines):
         return f"Stub entity summary for {name} ({type_})"
 
-    async def summarise_entity_description_stub(description):
-        return f"Stub entity description summary for: {description[:20]}..."
-
     async def summarise_reference_list_between_concepts_stub(
         source, target, reference_list
     ):
@@ -92,10 +89,6 @@ def parsing_mocks(
         patch(
             "indexer.llm.LLM.summarise_entity",
             new=AsyncMock(side_effect=summarise_entity_stub),
-        ),
-        patch(
-            "indexer.llm.LLM.summarise_entity_description",
-            new=AsyncMock(side_effect=summarise_entity_description_stub),
         ),
         patch(
             "indexer.llm.LLM.summarise_community",

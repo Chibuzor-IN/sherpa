@@ -294,9 +294,8 @@ class Project(models.Model):
             project=self,
             name=community_name_override or community_name,
             description=community_description,
-            description_summary=await LLM.summarise_entity_description(
-                community_description
-            ),
+            # summarise_community already returns 50 words or fewer
+            description_summary=community_description,
             level=new_level,
             type=Entity.Type.HIGHER_LEVEL_ENTITY,
         )
@@ -701,14 +700,14 @@ class Entity(models.Model):
         definition_lines = DynamicParserSelector.select_parser(
             self.full_path
         ).get_lines(self.start_line, self.end_line)
-        self.description = (
-            await LLM.summarise_entity(self.name, self.type, definition_lines)
-            if not self.description
-            else self.description
-        )
-        self.description_summary = await LLM.summarise_entity_description(
-            self.description
-        )
+        # A single call produces a summary of 50 words or fewer, which fills both
+        # fields: a separate long description cost an extra call per entity and
+        # most of the output tokens without paying for itself.
+        if not self.description:
+            self.description = await LLM.summarise_entity(
+                self.name, self.type, definition_lines
+            )
+        self.description_summary = self.description
 
         return self
 
@@ -1087,18 +1086,24 @@ class Entity(models.Model):
         )
         async for i in asyncify_iter(range(0, len(entities), batch_size)):
             batch = entities[i : i + batch_size]
-            embeddings = await LLM.aget_embedding_vectors(
-                [entity.description for entity in batch]
+            # Most entities have description == description_summary, so embed
+            # each distinct text once and reuse the vector for both columns.
+            # File nodes are the exception and still get two embeddings.
+            texts = list(
+                dict.fromkeys(
+                    text
+                    for entity in batch
+                    for text in (entity.description, entity.description_summary)
+                )
             )
-            for entity, embedding in zip(batch, embeddings):
-                entity.description_embedding = embedding
-                entity.save()
-
-            embeddings = await LLM.aget_embedding_vectors(
-                [entity.description_summary for entity in batch]
+            embedding_by_text = dict(
+                zip(texts, await LLM.aget_embedding_vectors(texts))
             )
-            for entity, embedding in zip(batch, embeddings):
-                entity.description_summary_embedding = embedding
+            for entity in batch:
+                entity.description_embedding = embedding_by_text[entity.description]
+                entity.description_summary_embedding = embedding_by_text[
+                    entity.description_summary
+                ]
                 entity.save()
 
 
