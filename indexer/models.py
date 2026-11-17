@@ -16,7 +16,7 @@ from django.db.models import Q, OuterRef, Exists, QuerySet
 
 from pgvector.django import VectorField  # type: ignore
 
-from indexer.constants import ReferenceTypeChoices
+from indexer.constants import FILE_NODE_ENTITY_LIMIT, ReferenceTypeChoices
 from indexer.llm import LLM
 from indexer.parser.base import TreeSitterParser
 from indexer.parser.selector import DynamicParserSelector
@@ -210,7 +210,7 @@ class Project(models.Model):
             for entity_references in references
             for reference in entity_references
         ]
-        created_references = Reference.objects.bulk_create(flattened_references)
+        created_references = Reference.bulk_create_with_weights(flattened_references)
 
         tasks = []
         description_semaphore = asyncio.Semaphore(LLM.max_concurrent_requests)
@@ -299,9 +299,8 @@ class Project(models.Model):
             project=self,
             name=community_name_override or community_name,
             description=community_description,
-            description_summary=await LLM.summarise_entity_description(
-                community_description
-            ),
+            # summarise_community already returns 50 words or fewer
+            description_summary=community_description,
             level=new_level,
             type=Entity.Type.HIGHER_LEVEL_ENTITY,
         )
@@ -348,7 +347,7 @@ class Project(models.Model):
             for entity_references in references
             for reference in entity_references
         ]
-        Reference.objects.bulk_create(flattened_references)
+        Reference.bulk_create_with_weights(flattened_references)
 
         return True
 
@@ -428,7 +427,7 @@ class Project(models.Model):
             for entity_references in references
             for reference in entity_references
         ]
-        Reference.objects.bulk_create(flattened_references)
+        Reference.bulk_create_with_weights(flattened_references)
 
         return True
 
@@ -436,9 +435,86 @@ class Project(models.Model):
         self, level: int, ignore_id_set: Optional[Set[int]] = None
     ) -> bool:
         if level == 0:
-            return await self.nesting_wise_rollup(ignore_id_set)
+            rolled_up = await self.nesting_wise_rollup(ignore_id_set)
+            self.create_file_nodes()
+            return rolled_up
 
         return await self.partition_wise_rollup(level)
+
+    def create_file_nodes(self) -> List["Entity"]:
+        # Called from rollup_graph(0), right after the nesting rollup, and not
+        # from generate_entities_at_file_path, because:
+        # - file nodes link to level-1 entities, which only exist once the
+        #   nesting rollup has run
+        # - the description template uses the top-level entities'
+        #   description_summary, which summarise_level_zero_entities only
+        #   fills in after parsing
+        # - a file node in the database during the level-0 steps would be
+        #   picked up as a top-level entity of its file (it has a file_path
+        #   and no lines) and become its own level-1 community
+        # - running it in rollup_graph(0) covers both a full index and an
+        #   incremental update, and rebuilding every file node each time
+        #   means no matching against old ones
+        Entity.objects.filter(project=self, type=Entity.Type.FILE).delete()
+
+        entities_by_file: Dict[str, List[Entity]] = {}
+        for entity in Entity.get_top_level_entities(self).filter(level=0):
+            entities_by_file.setdefault(entity.file_path, []).append(entity)
+
+        limit = FILE_NODE_ENTITY_LIMIT
+        file_nodes = []
+        for file_path, entities in entities_by_file.items():
+            shown = entities[:limit]
+            hidden_count = len(entities) - len(shown)
+
+            description_lines = [f"File: {file_path}", "Top-level entities:"]
+            description_lines += [
+                f"- {entity.type} {entity.name}: {entity.description_summary}"
+                for entity in shown
+            ]
+            names = ", ".join(entity.name for entity in shown)
+            if hidden_count:
+                description_lines.append(f"...and {hidden_count} more")
+                names += f", ... and {hidden_count} more"
+
+            file_nodes.append(
+                Entity(
+                    project=self,
+                    name=file_path[-255:],
+                    file_path=file_path,
+                    description="\n".join(description_lines),
+                    description_summary=f"File {file_path}, which defines {names}",
+                    level=1,
+                    type=Entity.Type.FILE,
+                )
+            )
+        file_nodes = Entity.objects.bulk_create(file_nodes)
+        file_node_by_path = {node.file_path: node for node in file_nodes}
+
+        level_one_entity_files = (
+            Entity.objects.filter(
+                project=self, level=1, type=Entity.Type.HIGHER_LEVEL_ENTITY
+            )
+            .values_list("id", "name", "child_entities__file_path")
+            .distinct()
+        )
+        references = []
+        for entity_id, entity_name, file_path in level_one_entity_files:
+            file_node = file_node_by_path.get(file_path)
+            if not file_node:
+                continue
+            references.append(
+                Reference(
+                    from_entity_id=entity_id,
+                    to_entity=file_node,
+                    type=ReferenceTypeChoices.FILE_MEMBERSHIP,
+                    file_path=file_path,
+                    description=f"{entity_name} is defined in the file {file_path}",
+                )
+            )
+        Reference.bulk_create_with_weights(references)
+
+        return file_nodes
 
     def __str__(self):
         return self.name
@@ -521,6 +597,7 @@ class Entity(models.Model):
         STRUCT = "struct"
         TYPE = "type"
         HIGHER_LEVEL_ENTITY = "higher_level_entity"
+        FILE = "file"
 
     type = models.CharField(max_length=20, choices=Type.choices)
 
@@ -628,20 +705,24 @@ class Entity(models.Model):
         definition_lines = DynamicParserSelector.select_parser(
             self.full_path
         ).get_lines(self.start_line, self.end_line)
-        self.description = (
-            await LLM.summarise_entity(self.name, self.type, definition_lines)
-            if not self.description
-            else self.description
-        )
-        self.description_summary = await LLM.summarise_entity_description(
-            self.description
-        )
+        # A single call produces a summary of 50 words or fewer, which fills both
+        # fields: a separate long description cost an extra call per entity and
+        # most of the output tokens without paying for itself.
+        if not self.description:
+            self.description = await LLM.summarise_entity(
+                self.name, self.type, definition_lines
+            )
+        self.description_summary = self.description
 
         return self
 
     @staticmethod
     def get_top_level_entities(project: Project) -> QuerySet["Entity"]:
-        all_entities = Entity.objects.filter(project=project)
+        # File nodes have a file_path but no lines, so they would never count
+        # as nested and must be left out explicitly
+        all_entities = Entity.objects.filter(project=project).exclude(
+            type=Entity.Type.FILE
+        )
 
         nested_subquery = all_entities.filter(
             start_line__lt=OuterRef("start_line"),
@@ -661,7 +742,9 @@ class Entity(models.Model):
     def get_top_level_entities_in_file(
         project: Project, file_path: str
     ) -> QuerySet["Entity"]:
-        file_entities = Entity.objects.filter(project=project, file_path=file_path)
+        file_entities = Entity.objects.filter(
+            project=project, file_path=file_path
+        ).exclude(type=Entity.Type.FILE)
 
         nested_subquery = file_entities.filter(
             start_line__lt=OuterRef("start_line"),
@@ -1008,19 +1091,37 @@ class Entity(models.Model):
         )
         async for i in asyncify_iter(range(0, len(entities), batch_size)):
             batch = entities[i : i + batch_size]
-            embeddings = await LLM.aget_embedding_vectors(
-                [entity.description for entity in batch]
+            # Most entities have description == description_summary, so embed
+            # each distinct text once and reuse the vector for both columns.
+            # File nodes are the exception and still get two embeddings.
+            texts = list(
+                dict.fromkeys(
+                    text
+                    for entity in batch
+                    for text in (entity.description, entity.description_summary)
+                )
             )
-            for entity, embedding in zip(batch, embeddings):
-                entity.description_embedding = embedding
+            embedding_by_text = dict(
+                zip(texts, await LLM.aget_embedding_vectors(texts))
+            )
+            for entity in batch:
+                entity.description_embedding = embedding_by_text[entity.description]
+                entity.description_summary_embedding = embedding_by_text[
+                    entity.description_summary
+                ]
                 entity.save()
 
-            embeddings = await LLM.aget_embedding_vectors(
-                [entity.description_summary for entity in batch]
-            )
-            for entity, embedding in zip(batch, embeddings):
-                entity.description_summary_embedding = embedding
-                entity.save()
+
+# We intentionally omit ENTITY_REFERENCE from the WEIGHT_MAP
+# because we want to give it a sum of the aggregated weights
+WEIGHT_MAP = {
+    ReferenceTypeChoices.FILE_MEMBERSHIP: 1,
+    ReferenceTypeChoices.DIRECT_REFERENCE: 2,
+    ReferenceTypeChoices.CLASS_INHERITANCE: 4,
+    ReferenceTypeChoices.NESTED_ENTITY: 10,
+    ReferenceTypeChoices.CLASS_VARIABLE: 10,
+}
+DEFAULT_WEIGHT = 2  # function_call, decorator, metaclass_reference, type_extension
 
 
 class Reference(models.Model):
@@ -1044,24 +1145,33 @@ class Reference(models.Model):
 
     weight = models.IntegerField(default=1)
 
-    # We intentionally omit ENTITY_REFERENCE from the WEIGHT_MAP
-    # because we want to give it a sum of the aggregated weights
-    WEIGHT_MAP = {
-        ReferenceTypeChoices.NESTED_ENTITY: 5,
-        ReferenceTypeChoices.CLASS_VARIABLE: 5,
-        ReferenceTypeChoices.CLASS_INHERITANCE: 2,
-        ReferenceTypeChoices.DIRECT_REFERENCE: 1,
-    }
-
     type = models.CharField(max_length=40, choices=ReferenceTypeChoices.choices)
     metadata = models.JSONField(null=True)
 
     def __str__(self):
         return f"{self.from_entity.name} references {self.to_entity.name}"
 
+    def apply_default_weight(self) -> None:
+        if self.type == ReferenceTypeChoices.ENTITY_REFERENCE:
+            # we don't want to change the weight for entity references
+            return
+        self.weight = WEIGHT_MAP.get(self.type, DEFAULT_WEIGHT)
+
     def save(self, *args, **kwargs):
-        self.weight = self.WEIGHT_MAP.get(self.type, 1)
+        self.apply_default_weight()
         super().save(*args, **kwargs)
+
+    @classmethod
+    def bulk_create_with_weights(
+        cls, references: Iterable["Reference"]
+    ) -> List["Reference"]:
+        """
+        bulk_create skips save(), so use this instead to apply the default weights.
+        """
+        references = list(references)
+        for reference in references:
+            reference.apply_default_weight()
+        return cls.objects.bulk_create(references)
 
     async def generate_description(self) -> "Reference":
         definition_full_path = os.path.join(

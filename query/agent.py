@@ -7,6 +7,7 @@ from django.db import transaction
 from django.db.models import DecimalField, ExpressionWrapper, F, Q
 from django.contrib.postgres.search import SearchVector, SearchQuery, SearchRank
 
+from indexer.constants import FILE_READ_LINE_LIMIT
 from indexer.llm import LLM
 from indexer.models import Conversation, ConversationTurn, Entity, Reference
 
@@ -166,6 +167,8 @@ class QueryAgent:
         "You see the codebase as a hierarchical knowledge graph of entities and references between them, with "
         "level 0 entities being raw code elements(classes/functions/interfaces etc) and higher level entities "
         "being communities of entities in the previous level.\n"
+        "Files are entities too: a level-1 entity of type 'file' groups the top-level entities defined in that file, "
+        "and reading its code returns the whole file.\n"
         "You answer your colleague's questions ranging from high-level questions about submodules "
         "to specific implementation details relating to the codebase with accuracy and precision; "
         "You do this by \n"
@@ -282,7 +285,21 @@ class QueryAgent:
         return relationships
 
     def read_entity_code(self, entity_id: int) -> str:
-        entity = Entity.objects.get(pk=entity_id, project_id=self.project_id, level=0)
+        entity = Entity.objects.get(
+            Q(level=0) | Q(type=Entity.Type.FILE),
+            pk=entity_id,
+            project_id=self.project_id,
+        )
+        if entity.type == Entity.Type.FILE:
+            with open(entity.full_path, encoding="utf-8", errors="replace") as f:
+                lines = f.read().splitlines()
+            limit = FILE_READ_LINE_LIMIT
+            if len(lines) <= limit:
+                return "\n".join(lines)
+            return (
+                "\n".join(lines[:limit])
+                + f"\n... (file cut at {limit} of {len(lines)} lines)"
+            )
         parser = DynamicParserSelector.select_parser(entity.full_path)
         return parser.get_lines(entity.start_line, entity.end_line)
 
@@ -340,7 +357,7 @@ class QueryAgent:
             ),
             Tool(
                 "read_entity_code",
-                "Read the source code of a level-0 entity.",
+                "Read the source code of a level-0 entity, or the whole file for a file entity.",
                 ENTITY_ID_SCHEMA,
                 ["entity_id"],
                 self.read_entity_code,

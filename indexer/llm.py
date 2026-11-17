@@ -165,16 +165,8 @@ class LLM:
         cls, entity_name: str, entity_type: str, entity_body: str
     ) -> str:
         summarise_prompt = f"""
-        Look at the following {entity_type} called "{entity_name}" and give a detailed explanation of what the entity does:\n\n
+        Look at the following {entity_type} called "{entity_name}" and give a summary of what it does in not more than 50 words:\n\n
         {entity_body}
-        """
-        return await cls.aprompt(summarise_prompt)
-
-    @classmethod
-    async def summarise_entity_description(cls, entity_description: str) -> str:
-        summarise_prompt = f"""
-        Look at the following description of an entity and give a summary of what it does in not more than 50 words:\n\n
-        {entity_description}
         """
         return await cls.aprompt(summarise_prompt)
 

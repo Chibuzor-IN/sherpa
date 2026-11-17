@@ -211,7 +211,7 @@ class TestIncrementalUpdate(TransactionTestCase):
                 type=ReferenceTypeChoices.NESTED_ENTITY,
             ),
         ]
-        created_references = Reference.objects.bulk_create(references)
+        created_references = Reference.bulk_create_with_weights(references)
         (
             self.ref_top_func_var1,
             self.ref_init_method_class,
@@ -269,7 +269,7 @@ class TestIncrementalUpdate(TransactionTestCase):
         ):
             async_to_sync(ProjectUtil.incremental_index)(self.project)
 
-        new_file_entities = Entity.objects.filter(file_path=new_file_path)
+        new_file_entities = Entity.objects.filter(file_path=new_file_path, level=0)
         self.assertTrue(new_file_entities.count() == 1)
         self.assertTrue(
             new_file_entities.first().name == "test_function",
@@ -326,7 +326,7 @@ class TestIncrementalUpdate(TransactionTestCase):
                     ),  # referenced in another_func at line insert_idx+1
                 ],
             }
-            original_entities = Entity.objects.filter(file_path=self.file_path)
+            original_entities = Entity.objects.filter(file_path=self.file_path, level=0)
             orignal_entity_id_set = set(original_entities.values_list("id", flat=True))
             with parsing_mocks(
                 reference_by_path_and_coordinates, reference_list_by_definition
@@ -346,7 +346,7 @@ class TestIncrementalUpdate(TransactionTestCase):
                 "nested_nested_func",
                 "another_func",
             }
-            entities = Entity.objects.filter(file_path=self.file_path)
+            entities = Entity.objects.filter(file_path=self.file_path, level=0)
             new_entity_id_set = set(entities.values_list("id", flat=True))
             self.assertTrue(
                 orignal_entity_id_set.issubset(new_entity_id_set),
@@ -430,7 +430,7 @@ class TestIncrementalUpdate(TransactionTestCase):
 
             # Get the remaining entity names
             remaining_entities = set(
-                Entity.objects.filter(file_path=self.file_path).values_list(
+                Entity.objects.filter(file_path=self.file_path, level=0).values_list(
                     "name", flat=True
                 )
             )
