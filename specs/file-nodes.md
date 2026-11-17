@@ -47,31 +47,20 @@ No new models or fields. New choices only:
 A file node's fields:
 
 - `name`: the relative file path, e.g. `indexer/models.py`. If the path is longer than 255 characters, keep the last 255
-- `description` and `description_summary`: the templates below
+- `description`: the template below
 - `type`: `Entity.Type.FILE`, `level`: 1
 
 File nodes are deleted with their project (existing `CASCADE` on `Entity.project`). Their references are deleted with them (existing `CASCADE` on `Reference.to_entity`).
 
-### Description templates
+### Description template
 
-`description` lists the file's top-level level-0 entities (from `Entity.get_top_level_entities`) in `start_line` order, at most `FILE_NODE_ENTITY_LIMIT` (20, in `indexer/constants.py`):
-
-```text
-File: indexer/models.py
-Top-level entities:
-- class Project: <description_summary of Project>
-- class Entity: <description_summary of Entity>
-...
-...and 4 more
-```
-
-The last line only appears when there are more than 20, with the number left out.
-
-`description_summary` names the same entities without their summaries:
+`description` names the file's top-level level-0 entities (from `Entity.get_top_level_entities`) in `start_line` order, at most `FILE_NODE_ENTITY_LIMIT` (20, in `indexer/constants.py`):
 
 ```text
 File indexer/models.py, which defines Project, ProjectVisibility, UserAPIKey, Entity, ... and 4 more
 ```
+
+The `... and N more` part only appears when there are more than 20, with the number left out.
 
 The `file_membership` reference `description`:
 
@@ -123,9 +112,6 @@ class Project(models.Model):
         # from generate_entities_at_file_path, because:
         # - file nodes link to level-1 entities, which only exist once the
         #   nesting rollup has run
-        # - the description template uses the top-level entities'
-        #   description_summary, which summarise_level_zero_entities only
-        #   fills in after parsing
         # - a file node in the database during the level-0 steps would be
         #   picked up as a top-level entity of its file (it has a file_path
         #   and no lines) and become its own level-1 community
@@ -141,7 +127,7 @@ Builds all file nodes and their references for the project, from scratch. Sync, 
 
 1. Delete all of the project's `Entity.Type.FILE` entities (their references go with them)
 2. Load `Entity.get_top_level_entities(self)` once and group by `file_path`
-3. Build one file node per `file_path`, using the templates above. A file gets a node even when it has only one top-level entity. `bulk_create` them
+3. Build one file node per `file_path`, using the template above. A file gets a node even when it has only one top-level entity. `bulk_create` them
 4. Map each file to its level-1 entities in one query: `Entity.objects.filter(project=self, level=1, type=Entity.Type.HIGHER_LEVEL_ENTITY).values_list("id", "name", "child_entities__file_path").distinct()`. Each level-1 entity comes from a single file because the nesting rollup works one file at a time
 5. `Reference.bulk_create_with_weights` one `FILE_MEMBERSHIP` reference from each level-1 entity to its file node
 6. Return the file nodes
@@ -204,7 +190,7 @@ Keep tests minimal. Use `TestCase` and no LLM patches, since nothing here calls 
 
 1. **`test_create_file_nodes`.** Set up a project with level-0 entities in two files: `update_test.py` (`top_level_func`, class `Test` with a nested `__init__`) and `other.py` (`helper`). Create three level-1 `HIGHER_LEVEL_ENTITY` entities with `child_entities` set: one for `top_level_func`, one for `Test` and `__init__`, one for `helper`. Call `project.create_file_nodes()` twice. Expect:
    - exactly two `Entity.Type.FILE` entities at level 1, named `update_test.py` and `other.py` (calling it twice did not make duplicates)
-   - the `update_test.py` node's `description` contains `function top_level_func` and `class Test`, and not `__init__`
+   - the `update_test.py` node's `description` is `File update_test.py, which defines top_level_func, Test` (no `__init__`)
    - three `FILE_MEMBERSHIP` references, each from a level-1 entity to its own file's node, each with `weight == 1`
 2. **`test_reference_weights`.** `Reference.bulk_create_with_weights` a `NESTED_ENTITY` and a `FUNCTION_CALL` reference without a weight, then reload them: weights are 10 and 2. Create an `ENTITY_REFERENCE` with `weight=7`, call `save()`, reload: weight is still 7
 

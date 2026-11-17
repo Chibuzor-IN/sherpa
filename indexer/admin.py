@@ -50,9 +50,7 @@ class ProjectAdmin(admin.ModelAdmin):
     def visualise_view(self, request, object_id: int):
         # Prefetch everything the serializer touches and skip the large embedding
         # columns, otherwise big projects issue several queries per entity.
-        entities_qs = Entity.objects.defer(
-            "description_embedding", "description_summary_embedding"
-        ).prefetch_related(
+        entities_qs = Entity.objects.defer("description_embedding").prefetch_related(
             Prefetch(
                 "references",
                 queryset=Reference.objects.only(

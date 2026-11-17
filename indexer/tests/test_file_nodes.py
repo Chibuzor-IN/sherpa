@@ -22,7 +22,6 @@ class TestFileNodes(TestCase):
             end_line=end_line,
             start_col=1,
             description=f"Description of {name}",
-            description_summary=f"Summary of {name}",
             **kwargs,
         )
 
@@ -31,7 +30,6 @@ class TestFileNodes(TestCase):
             project=self.project,
             name=name,
             description=f"Community {name}",
-            description_summary=f"Community {name}",
             level=1,
             type=Entity.Type.HIGHER_LEVEL_ENTITY,
         )
@@ -65,8 +63,10 @@ class TestFileNodes(TestCase):
 
         update_test_node = file_nodes.get(name="update_test.py")
         other_node = file_nodes.get(name="other.py")
-        self.assertIn("function top_level_func", update_test_node.description)
-        self.assertIn("class Test", update_test_node.description)
+        self.assertEqual(
+            update_test_node.description,
+            "File update_test.py, which defines top_level_func, Test",
+        )
         self.assertNotIn("__init__", update_test_node.description)
 
         memberships = Reference.objects.filter(

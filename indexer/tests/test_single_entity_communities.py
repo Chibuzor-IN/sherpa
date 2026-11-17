@@ -35,7 +35,6 @@ class TestSingleEntityCommunities(TransactionTestCase):
             end_line=end_line,
             start_col=1,
             description=f"Description of {name}",
-            description_summary=f"Summary of {name}",
         )
 
     def test_single_entity_partition_skips_llm(self):
@@ -54,7 +53,6 @@ class TestSingleEntityCommunities(TransactionTestCase):
         self.assertEqual(first.level, 1)
         self.assertEqual(first.name, "top_level_func")
         self.assertEqual(first.description, "Description of top_level_func")
-        self.assertEqual(first.description_summary, "Summary of top_level_func")
         self.assertEqual(first.child_entity_ids, [self.top_level_func.id])
         self.assertTrue(first.is_single_entity_community())
 

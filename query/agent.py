@@ -4,7 +4,7 @@ import json
 from typing import Any, Awaitable, Callable, Dict, List, Optional
 
 from django.db import transaction
-from django.db.models import DecimalField, ExpressionWrapper, F, Q
+from django.db.models import Q
 from django.contrib.postgres.search import SearchVector, SearchQuery, SearchRank
 
 from indexer.constants import FILE_READ_LINE_LIMIT
@@ -27,7 +27,6 @@ class EntityModel(BaseModel):
     id: int
     name: str
     description: str
-    description_summary: str
     level: int
     type: str
     parent_id: Optional[int]
@@ -198,7 +197,6 @@ class QueryAgent:
             id=entity.pk,
             name=entity.name,
             description=entity.description,
-            description_summary=entity.description_summary,
             level=entity.level,
             type=entity.type,
             parent_id=entity.parent_id,
@@ -222,31 +220,18 @@ class QueryAgent:
     ) -> list[EntityModel]:
         query_embedding = (await LLM.aget_embedding_vectors([query]))[0]
         entities_qs = Entity.objects.filter(project_id=self.project_id)
-        entity_by_similarity = (
-            entities_qs.annotate(
-                description_distance=CosineDistance(
-                    "description_embedding", query_embedding
-                ),
-                summary_distance=CosineDistance(
-                    "description_summary_embedding", query_embedding
-                ),
-            )
-            .annotate(
-                combined_distance=ExpressionWrapper(
-                    F("description_distance") + F("summary_distance"),
-                    output_field=DecimalField(),
-                )
-            )
-            .order_by("combined_distance")[:k]
-        )
+        entity_by_similarity = entities_qs.annotate(
+            description_distance=CosineDistance(
+                "description_embedding", query_embedding
+            ),
+        ).order_by("description_distance")[:k]
         return [QueryAgent.serialize_entity(e) for e in entity_by_similarity]
 
     def search_entities_by_tokens(self, tokens: list[str]) -> list[EntityModel]:
         entities_qs = Entity.objects.filter(project_id=self.project_id)
         vector = (
             SearchVector("name", weight="A")
-            + SearchVector("description_summary", weight="B")
-            + SearchVector("description", weight="C")
+            + SearchVector("description", weight="B")
         )
         query = SearchQuery(" | ".join(tokens))
         entity_by_tokens = (

@@ -188,9 +188,7 @@ class ProjectUtil:
                         continue
                     entity.pk = existing_entity.pk
                     entity.description = None
-                    entity.description_summary = None
                     entity.description_embedding = None
-                    entity.description_summary_embedding = None
                     hard_updated_entities.append(entity)
                 else:
                     new_entities.append(entity)
@@ -210,9 +208,7 @@ class ProjectUtil:
                     "end_line",
                     "content_hash",
                     "description",
-                    "description_summary",
                     "description_embedding",
-                    "description_summary_embedding",
                 ],
             )
 

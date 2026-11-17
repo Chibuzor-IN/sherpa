@@ -116,7 +116,7 @@ class Project(models.Model):
 
         updated_entities = await asyncio.gather(*tasks)
         Entity.objects.bulk_update(
-            updated_entities, ["description", "description_summary"]
+            updated_entities, ["description"]
         )
 
     def _unignored_items(self, folder_full_path: str) -> List[str]:
@@ -269,13 +269,10 @@ class Project(models.Model):
 
         if len(entity_ids) == 1:
             # A community of one entity is just that entity, so copy its
-            # name and descriptions instead of asking the LLM to summarise it.
-            # Copy field to field: a file node has a long description and a
-            # short description_summary.
+            # name and description instead of asking the LLM to summarise it.
             child = partition_entities.get()
             community_name = child.name
             community_description = child.description
-            community_description_summary = child.description_summary
         else:
             partition_references = Reference.objects.filter(
                 from_entity__in=entity_ids, to_entity__in=entity_ids
@@ -305,15 +302,12 @@ class Project(models.Model):
             community_name, community_description = await LLM.summarise_community(
                 description, is_higher_level=level > 0
             )
-            # summarise_community already returns 50 words or fewer
-            community_description_summary = community_description
 
         new_level = level + 1
         community, _ = Entity.objects.get_or_create(
             project=self,
             name=community_name_override or community_name,
             description=community_description,
-            description_summary=community_description_summary,
             level=new_level,
             type=Entity.Type.HIGHER_LEVEL_ENTITY,
         )
@@ -459,9 +453,6 @@ class Project(models.Model):
         # from generate_entities_at_file_path, because:
         # - file nodes link to level-1 entities, which only exist once the
         #   nesting rollup has run
-        # - the description template uses the top-level entities'
-        #   description_summary, which summarise_level_zero_entities only
-        #   fills in after parsing
         # - a file node in the database during the level-0 steps would be
         #   picked up as a top-level entity of its file (it has a file_path
         #   and no lines) and become its own level-1 community
@@ -480,14 +471,8 @@ class Project(models.Model):
             shown = entities[:limit]
             hidden_count = len(entities) - len(shown)
 
-            description_lines = [f"File: {file_path}", "Top-level entities:"]
-            description_lines += [
-                f"- {entity.type} {entity.name}: {entity.description_summary}"
-                for entity in shown
-            ]
             names = ", ".join(entity.name for entity in shown)
             if hidden_count:
-                description_lines.append(f"...and {hidden_count} more")
                 names += f", ... and {hidden_count} more"
 
             file_nodes.append(
@@ -495,8 +480,7 @@ class Project(models.Model):
                     project=self,
                     name=file_path[-255:],
                     file_path=file_path,
-                    description="\n".join(description_lines),
-                    description_summary=f"File {file_path}, which defines {names}",
+                    description=f"File {file_path}, which defines {names}",
                     level=1,
                     type=Entity.Type.FILE,
                 )
@@ -575,13 +559,9 @@ class Entity(models.Model):
     )
     name = models.CharField(max_length=255)
     description = models.TextField(null=True)
-    description_summary = models.TextField(null=True)
     level = models.IntegerField(default=0)
 
     description_embedding = VectorField(
-        dimensions=settings.EMBEDDING_VECTOR_SIZE, blank=True, null=True
-    )
-    description_summary_embedding = VectorField(
         dimensions=settings.EMBEDDING_VECTOR_SIZE, blank=True, null=True
     )
 
@@ -719,19 +699,14 @@ class Entity(models.Model):
 
     async def generate_descriptions(self):
         assert self.level == 0, "This method should only be called for level 0 entities"
-        if self.description and self.description_summary:
+        if self.description:
             return self
         definition_lines = DynamicParserSelector.select_parser(
             self.full_path
         ).get_lines(self.start_line, self.end_line)
-        # A single call produces a summary of 50 words or fewer, which fills both
-        # fields: a separate long description cost an extra call per entity and
-        # most of the output tokens without paying for itself.
-        if not self.description:
-            self.description = await LLM.summarise_entity(
-                self.name, self.type, definition_lines
-            )
-        self.description_summary = self.description
+        self.description = await LLM.summarise_entity(
+            self.name, self.type, definition_lines
+        )
 
         return self
 
@@ -985,13 +960,13 @@ class Entity(models.Model):
             data = {
                 "source_name": from_entity.name,
                 "source_type": from_entity.type,
-                "source_summary": from_entity.description_summary,
+                "source_summary": from_entity.description,
                 "source_definition": self_parser.get_lines(
                     from_entity.start_line, from_entity.end_line
                 ),
                 "referenced_entity_name": to_entity.name,
                 "referenced_entity_type": to_entity.type,
-                "referenced_entity_summary": to_entity.description_summary,
+                "referenced_entity_summary": to_entity.description,
                 "reference_type": ReferenceTypeChoices.NESTED_ENTITY,
             }
             description = await LLM.summarise_reference_to_other_concept(data)
@@ -1106,28 +1081,15 @@ class Entity(models.Model):
         # TODO: Optimize this method
         batch_size = 300
         entities = Entity.objects.filter(id__in=entity_ids).exclude(
-            Q(description="") | Q(description_summary="") | Q(description_summary=None)
+            Q(description="") | Q(description=None)
         )
         async for i in asyncify_iter(range(0, len(entities), batch_size)):
             batch = entities[i : i + batch_size]
-            # Most entities have description == description_summary, so embed
-            # each distinct text once and reuse the vector for both columns.
-            # File nodes are the exception and still get two embeddings.
-            texts = list(
-                dict.fromkeys(
-                    text
-                    for entity in batch
-                    for text in (entity.description, entity.description_summary)
-                )
+            embeddings = await LLM.aget_embedding_vectors(
+                [entity.description for entity in batch]
             )
-            embedding_by_text = dict(
-                zip(texts, await LLM.aget_embedding_vectors(texts))
-            )
-            for entity in batch:
-                entity.description_embedding = embedding_by_text[entity.description]
-                entity.description_summary_embedding = embedding_by_text[
-                    entity.description_summary
-                ]
+            for entity, embedding in zip(batch, embeddings):
+                entity.description_embedding = embedding
                 entity.save()
 
 
@@ -1203,13 +1165,13 @@ class Reference(models.Model):
         data = {
             "source_name": self.from_entity.name,
             "source_type": self.from_entity.type,
-            "source_summary": self.from_entity.description_summary,
+            "source_summary": self.from_entity.description,
             "source_definition": definition_file_parser.get_lines(
                 self.start_line, self.start_line
             ),
             "referenced_entity_name": self.to_entity.name,
             "referenced_entity_type": self.to_entity.type,
-            "referenced_entity_summary": self.to_entity.description_summary,
+            "referenced_entity_summary": self.to_entity.description,
             "reference_type": self.type,
         }
         description = await LLM.summarise_reference_to_other_concept(data)
