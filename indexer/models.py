@@ -266,41 +266,54 @@ class Project(models.Model):
         child_entities_override: Optional[QuerySet["Entity"]] = None,
     ) -> "Entity":
         partition_entities = Entity.objects.filter(id__in=entity_ids)
-        partition_references = Reference.objects.filter(
-            from_entity__in=entity_ids, to_entity__in=entity_ids
-        ).distinct()
-        reference_summaries_map = {}
-        for reference in partition_references:
-            if reference.from_entity_id not in reference_summaries_map:
-                reference_summaries_map[reference.from_entity_id] = []
-            reference_summaries_map[reference.from_entity_id].append(
-                reference.description
-            )
 
-        # We want to generate a text description for the community
-        # by concatenating the descriptions of the entities in the community and
-        # the references between them.
-        # We then summarise the text description using the LLM and also name the community
-        # using the LLM
-        description = ""
-        for entity in partition_entities:
-            description += entity.summary
-            if entity.id in reference_summaries_map:
-                description += "\nReferences:" + "\n".join(
-                    reference_summaries_map[entity.id]
+        if len(entity_ids) == 1:
+            # A community of one entity is just that entity, so copy its
+            # name and descriptions instead of asking the LLM to summarise it.
+            # Copy field to field: a file node has a long description and a
+            # short description_summary.
+            child = partition_entities.get()
+            community_name = child.name
+            community_description = child.description
+            community_description_summary = child.description_summary
+        else:
+            partition_references = Reference.objects.filter(
+                from_entity__in=entity_ids, to_entity__in=entity_ids
+            ).distinct()
+            reference_summaries_map = {}
+            for reference in partition_references:
+                if reference.from_entity_id not in reference_summaries_map:
+                    reference_summaries_map[reference.from_entity_id] = []
+                reference_summaries_map[reference.from_entity_id].append(
+                    reference.description
                 )
-            description += "\n\n"
 
-        community_name, community_description = await LLM.summarise_community(
-            description, is_higher_level=level > 0
-        )
+            # We want to generate a text description for the community
+            # by concatenating the descriptions of the entities in the community and
+            # the references between them.
+            # We then summarise the text description using the LLM and also name the community
+            # using the LLM
+            description = ""
+            for entity in partition_entities:
+                description += entity.summary
+                if entity.id in reference_summaries_map:
+                    description += "\nReferences:" + "\n".join(
+                        reference_summaries_map[entity.id]
+                    )
+                description += "\n\n"
+
+            community_name, community_description = await LLM.summarise_community(
+                description, is_higher_level=level > 0
+            )
+            # summarise_community already returns 50 words or fewer
+            community_description_summary = community_description
+
         new_level = level + 1
         community, _ = Entity.objects.get_or_create(
             project=self,
             name=community_name_override or community_name,
             description=community_description,
-            # summarise_community already returns 50 words or fewer
-            description_summary=community_description,
+            description_summary=community_description_summary,
             level=new_level,
             type=Entity.Type.HIGHER_LEVEL_ENTITY,
         )
@@ -624,6 +637,12 @@ class Entity(models.Model):
         parent_qs = cast(QuerySet[Entity], self.parent_entities.all())
         if parent_qs:
             return parent_qs[0].pk
+
+    def is_single_entity_community(self) -> bool:
+        return (
+            self.type == Entity.Type.HIGHER_LEVEL_ENTITY
+            and self.child_entities.count() == 1
+        )
 
     @property
     def child_entity_ids(self) -> List[int]:
