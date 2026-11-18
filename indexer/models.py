@@ -6,6 +6,7 @@ import leidenalg as la
 import os
 import pytz
 
+from collections import Counter
 from datetime import datetime
 from typing import Any, Dict, Iterable, List, Optional, Set, Tuple, cast
 
@@ -307,7 +308,13 @@ class Project(models.Model):
         level: int,
         community_name_override: Optional["str"] = None,
         child_entities_override: Optional[QuerySet["Entity"]] = None,
+        member_profiles: Optional[Dict[int, Counter]] = None,
     ) -> "Entity":
+        """
+        member_profiles (from entity_folder_profiles) adds each member's size and
+        main folders to the summary prompt, largest first. Without them the LLM
+        tends to name a merged community after whichever member stands out.
+        """
         partition_entities = Entity.objects.filter(id__in=entity_ids)
 
         if len(entity_ids) == 1:
@@ -339,9 +346,24 @@ class Project(models.Model):
             # the references between them.
             # We then summarise the text description using the LLM and also name the community
             # using the LLM
+            members = list(partition_entities)
+            if member_profiles is not None:
+                sizes = {
+                    entity.id: sum(member_profiles.get(entity.id, Counter()).values())
+                    for entity in members
+                }
+                total_size = sum(sizes.values())
+                members.sort(key=lambda entity: -sizes[entity.id])
+
             description = ""
-            for entity in partition_entities:
+            for entity in members:
                 description += entity.summary
+                if member_profiles is not None and total_size:
+                    description += "\n" + describe_folder_profile(
+                        member_profiles.get(entity.id, Counter()),
+                        total_size,
+                        "this community",
+                    )
                 if entity.id in reference_summaries_map:
                     description += "\nReferences:" + "\n".join(
                         reference_summaries_map[entity.id]
@@ -384,11 +406,16 @@ class Project(models.Model):
         if not partitions or len(partitions) == node_count:
             return False
 
+        member_profiles = self.entity_folder_profiles(level)
         partition_tasks = []
         for partition in partitions:
             entity_ids = [index_to_entity_id_map[index] for index in partition]
             partition_tasks.append(
-                asyncio.create_task(self.parse_partition(entity_ids, level))
+                asyncio.create_task(
+                    self.parse_partition(
+                        entity_ids, level, member_profiles=member_profiles
+                    )
+                )
             )
 
         created_communities = cast(list[Entity], await asyncio.gather(*partition_tasks))
@@ -497,6 +524,39 @@ class Project(models.Model):
             return rolled_up
 
         return await self.partition_wise_rollup(level)
+
+    def entity_folder_profiles(self, level: int) -> Dict[int, Counter]:
+        """
+        For each entity at `level`, how many level-0 code entities sit under it,
+        counted by folder (see profile_folder). Level-0 entities count as one in
+        their own folder. File and folder nodes have no children, so they're
+        empty. One query per level, walking up from level 1.
+        """
+        if level == 0:
+            return {
+                entity_id: Counter({profile_folder(file_path): 1})
+                for entity_id, file_path in Entity.objects.filter(
+                    project=self, level=0
+                ).values_list("id", "file_path")
+            }
+
+        through = Entity.child_entities.through
+        profiles: Dict[int, Counter] = {}
+        for parent_id, file_path in through.objects.filter(
+            from_entity__project=self, from_entity__level=1, to_entity__level=0
+        ).values_list("from_entity_id", "to_entity__file_path"):
+            profiles.setdefault(parent_id, Counter())[profile_folder(file_path)] += 1
+
+        for current_level in range(2, level + 1):
+            next_profiles: Dict[int, Counter] = {}
+            for parent_id, child_id in through.objects.filter(
+                from_entity__project=self, from_entity__level=current_level
+            ).values_list("from_entity_id", "to_entity_id"):
+                next_profiles.setdefault(parent_id, Counter()).update(
+                    profiles.get(child_id, Counter())
+                )
+            profiles = next_profiles
+        return profiles
 
     def create_root_node(self, top_level: int) -> "Entity":
         # Called once the rollup has stopped finding merges, so top_level is
@@ -1285,6 +1345,33 @@ MAX_NAMED_PAIR_REFERENCES = 100
 # Cap on the internal reference descriptions sent when summarising a community
 # (Project.parse_partition).
 MAX_COMMUNITY_SUMMARY_REFERENCES = 100
+# Folder depth used to profile communities, e.g. "django/db/models"
+PROFILE_FOLDER_DEPTH = 3
+# Folders listed per member in a community summary prompt
+PROFILE_FOLDERS_SHOWN = 3
+
+
+def profile_folder(file_path: Optional[str]) -> str:
+    folder = os.path.dirname(file_path or "")
+    if not folder:
+        return "(project root)"
+    return "/".join(folder.split("/")[:PROFILE_FOLDER_DEPTH])
+
+
+def describe_folder_profile(profile: Counter, total_size: int, whole: str) -> str:
+    """
+    e.g. "size: 5472 code entities, 44% of the project; main folders:
+    django/db/models 52%, django/contrib/gis 23%"
+    """
+    size = sum(profile.values())
+    text = f"size: {size} code entities, {size / total_size:.0%} of {whole}"
+    if size:
+        folders = ", ".join(
+            f"{folder} {count / size:.0%}"
+            for folder, count in profile.most_common(PROFILE_FOLDERS_SHOWN)
+        )
+        text += f"; main folders: {folders}"
+    return text
 
 
 class Reference(models.Model):

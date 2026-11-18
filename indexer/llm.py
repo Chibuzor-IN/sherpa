@@ -208,10 +208,21 @@ class LLM:
         # And also name the community
         prompt = (
             f"""
-        Look at the following community description and give a semantic summary of what it does in not more than 50 words
-        and name the community.
-        Try to understand the description and come up with a concise name that captures the essence of the community
-        {community_description}.
+        Below are the sub-communities that together make up one larger community in a codebase, found by
+        clustering its code graph. Each sub-community's name and summary were written on their own, as if it
+        were the whole thing, so each one reads like a complete description. It isn't: it is one part.
+        Most list their size and main folders, largest first, and some list references to the others.
+
+        Describe the larger community they form together, not any one of them:
+        - Find the theme they share, weighting each sub-community by its size, so a large one shapes the
+          summary more than a small one.
+        - Don't reuse one sub-community's name or summary for the whole unless that sub-community makes up
+          most of it.
+        - If they don't share one theme, name the main parts in order of size.
+        Give a summary of not more than 50 words and a concise name of at most 6 words for the larger community.
+
+        Sub-communities:
+        {community_description}
         """
             if is_higher_level
             else f"""
