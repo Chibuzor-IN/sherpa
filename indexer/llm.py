@@ -173,7 +173,7 @@ class LLM:
     @classmethod
     async def summarise_reference_to_other_concept(cls, data: Dict[str, str]) -> str:
         summarise_prompt = f"""
-          Given the following reference to another concept in the code, provide a summary of how the concept is used in the code snippet.
+          Given the following reference to another concept in the code, provide a summary of how the concept is used in the code snippet in not more than 30 words.
           The reference is from {data["source_name"]} of type {data["source_type"]} to {data["referenced_entity_name"]} of type {data["referenced_entity_type"]}
           and the type of reference is {data["reference_type"]}.
           Source entitiy definition: {data["source_definition"] if data.get("source_definition") else "Not provided"}
@@ -189,7 +189,7 @@ class LLM:
         references: List[Dict[str, Any]],
     ) -> str:
         prompt = f"""
-        Given the following reference list between two concepts, provide a summary of how the concepts are related.
+        Given the following reference list between two concepts, provide a summary of how the concepts are related in not more than 50 words.
         The source entity is {source_entity["name"]} summarised as : {source_entity["description"]}
         The target entity is {target_entity["name"]} summarised as : {target_entity["description"]}
         The references are:

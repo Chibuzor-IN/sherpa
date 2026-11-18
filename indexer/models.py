@@ -7,7 +7,7 @@ import os
 import pytz
 
 from datetime import datetime
-from typing import Dict, Iterable, List, Optional, Set, Tuple, cast
+from typing import Any, Dict, Iterable, List, Optional, Set, Tuple, cast
 
 from django.utils import timezone
 from django.conf import settings
@@ -174,6 +174,35 @@ class Project(models.Model):
                 full_path = os.path.join(self.root_dir, relative_path)
                 self.reference_finder.index_file(full_path)
 
+    @staticmethod
+    def _outermost_entities(entities: Iterable["Entity"]) -> List["Entity"]:
+        """
+        The entities not nested inside another entity of the same set. Nesting
+        follows Entity.all_nested_entities: same file, a later start line and an
+        end line no later than the parent's.
+        """
+        by_file: Dict[Optional[str], List["Entity"]] = {}
+        outermost: List["Entity"] = []
+        for entity in entities:
+            if entity.file_path is None or entity.start_line is None:
+                outermost.append(entity)
+            else:
+                by_file.setdefault(entity.file_path, []).append(entity)
+
+        for file_entities in by_file.values():
+            file_entities.sort(key=lambda e: (e.start_line, -e.end_line))
+            enclosing: Optional["Entity"] = None
+            for entity in file_entities:
+                if (
+                    enclosing is not None
+                    and entity.start_line > enclosing.start_line
+                    and entity.end_line <= enclosing.end_line
+                ):
+                    continue
+                enclosing = entity
+                outermost.append(entity)
+        return outermost
+
     async def generate_references(self, entity_qs: Optional[Iterable["Entity"]] = None):
         entities = entity_qs or Entity.objects.filter(project=self)
         references = Reference.objects.filter(from_entity__project=self)
@@ -193,7 +222,10 @@ class Project(models.Model):
 
         tasks = []
         semaphore = asyncio.Semaphore(200)
-        for entity in entities:
+        # Entity.generate_external_references recurses into nested entities, so
+        # start only from entities that aren't nested inside another one in the
+        # set; otherwise every nested entity is processed once per ancestor.
+        for entity in self._outermost_entities(entities):
             semaphored_generate_references = semaphored_routine(
                 semaphore, entity.generate_references
             )
@@ -205,11 +237,21 @@ class Project(models.Model):
             tasks.append(asyncio.create_task(task))
 
         references = await asyncio.gather(*tasks)
-        flattened_references = [
-            reference
-            for entity_references in references
-            for reference in entity_references
-        ]
+        flattened_references = []
+        seen_reference_keys = set()
+        for entity_references in references:
+            for reference in entity_references:
+                # Same key as reference_map, which treats these as one reference
+                key = (
+                    reference.from_entity.pk,
+                    reference.to_entity.pk,
+                    reference.type,
+                    reference.start_line,
+                )
+                if key in seen_reference_keys:
+                    continue
+                seen_reference_keys.add(key)
+                flattened_references.append(reference)
         created_references = Reference.bulk_create_with_weights(flattened_references)
 
         tasks = []
@@ -274,9 +316,15 @@ class Project(models.Model):
             community_name = child.name
             community_description = child.description
         else:
-            partition_references = Reference.objects.filter(
-                from_entity__in=entity_ids, to_entity__in=entity_ids
-            ).distinct()
+            # Only the heaviest internal references go into the prompt; merged
+            # communities can hold hundreds, which made these prompts 100k+ tokens.
+            partition_references = (
+                Reference.objects.filter(
+                    from_entity__in=entity_ids, to_entity__in=entity_ids
+                )
+                .distinct()
+                .order_by("-weight", "id")[:MAX_COMMUNITY_SUMMARY_REFERENCES]
+            )
             reference_summaries_map = {}
             for reference in partition_references:
                 if reference.from_entity_id not in reference_summaries_map:
@@ -882,17 +930,40 @@ class Entity(models.Model):
         ).distinct()
         other_entities_with_references = other_entities.filter(
             child_entities__in=entities_referenced
-        )
+        ).distinct()
 
         async def process_reference(other_entity, reference_list):
-            serialized_reference_list = [
+            # Merged communities can share thousands of child references, so the
+            # prompt would grow without bound. Describe only the heaviest ones,
+            # name the next batch and count the rest; the weight still sums all.
+            ranked_references = sorted(
+                reference_list, key=lambda reference: reference.weight, reverse=True
+            )
+            described = ranked_references[:MAX_DESCRIBED_PAIR_REFERENCES]
+            named = ranked_references[
+                MAX_DESCRIBED_PAIR_REFERENCES : MAX_DESCRIBED_PAIR_REFERENCES
+                + MAX_NAMED_PAIR_REFERENCES
+            ]
+            omitted_count = len(ranked_references) - len(described) - len(named)
+            serialized_reference_list: List[Dict[str, Any]] = [
                 {
                     "from_entity": reference.from_entity.name,
                     "to_entity": reference.to_entity.name,
                     "description": reference.description,
                 }
-                for reference in reference_list
+                for reference in described
             ]
+            serialized_reference_list += [
+                {
+                    "from_entity": reference.from_entity.name,
+                    "to_entity": reference.to_entity.name,
+                }
+                for reference in named
+            ]
+            if omitted_count:
+                serialized_reference_list.append(
+                    {"omitted_references": omitted_count}
+                )
             summarised_reference = await LLM.summarise_reference_list_between_concepts(
                 {"name": self.name, "description": self.description},
                 {"name": other_entity.name, "description": other_entity.description},
@@ -909,7 +980,7 @@ class Entity(models.Model):
             reference_list = Reference.objects.filter(
                 from_entity__in=self.child_entities.all(),
                 to_entity__in=other_entity.child_entities.all(),
-            )
+            ).select_related("from_entity", "to_entity")
             if not reference_list:
                 continue
             tasks.append(
@@ -949,9 +1020,20 @@ class Entity(models.Model):
                 reference_finder, entity_by_path_and_line, reference_map
             )
 
-    async def generate_nested_entity_references(self) -> List["Reference"]:
+    async def generate_nested_entity_references(
+        self, top_level_nested_entities: Optional[List["Entity"]] = None
+    ) -> List["Reference"]:
+        """
+        NESTED_ENTITY references from this entity's direct children to it. Deeper
+        descendants are covered when generate_external_references recurses into
+        each child, so recursing here as well would create every one of them again.
+        """
+        if top_level_nested_entities is None:
+            top_level_nested_entities = list(self.top_level_nested_entities)
+        if not top_level_nested_entities:
+            return []
+
         tasks = []
-        nested_tasks = []
 
         self_parser = DynamicParserSelector.select_parser(self.full_path)
 
@@ -977,13 +1059,9 @@ class Entity(models.Model):
                 description,
             )
 
-        for nested_entity in self.top_level_nested_entities:
-            nested_tasks.append(
-                asyncio.create_task(nested_entity.generate_nested_entity_references())
-            )
+        for nested_entity in top_level_nested_entities:
             tasks.append(asyncio.create_task(process_reference(nested_entity, self)))
 
-        nested_results = asyncio.gather(*nested_tasks)
         results = await asyncio.gather(*tasks)
 
         references = []
@@ -997,13 +1075,7 @@ class Entity(models.Model):
                 )
             )
 
-        nested_references = await nested_results
-        flattened_nested_references = [
-            reference
-            for nested_references in nested_references
-            for reference in nested_references
-        ]
-        return references + flattened_nested_references
+        return references
 
     async def generate_external_references(
         self,
@@ -1011,8 +1083,9 @@ class Entity(models.Model):
         entity_map: Dict[Tuple[str, int], "Entity"],
         reference_map: Dict[Tuple[str, str, str, int], "Reference"],
     ) -> List["Reference"]:
+        top_level_nested_entities = list(self.top_level_nested_entities)
         nested_entity_references_tasks = []
-        for nested_entity in self.top_level_nested_entities:
+        for nested_entity in top_level_nested_entities:
             nested_entity_references_tasks.append(
                 asyncio.create_task(
                     nested_entity.generate_external_references(
@@ -1027,7 +1100,9 @@ class Entity(models.Model):
             for nested_references in nested_entity_references
             for reference in nested_references
         ]
-        nested_references = await self.generate_nested_entity_references()
+        nested_references = await self.generate_nested_entity_references(
+            top_level_nested_entities
+        )
 
         parsers: Dict[str, TreeSitterParser] = {
             self.full_path: DynamicParserSelector.select_parser(self.full_path)
@@ -1103,6 +1178,14 @@ WEIGHT_MAP = {
     ReferenceTypeChoices.CLASS_VARIABLE: 10,
 }
 DEFAULT_WEIGHT = 2  # function_call, decorator, metaclass_reference, type_extension
+
+# Caps on the child references sent when summarising how two communities relate
+# (Entity.generate_references_for_higher_level_entity).
+MAX_DESCRIBED_PAIR_REFERENCES = 30
+MAX_NAMED_PAIR_REFERENCES = 100
+# Cap on the internal reference descriptions sent when summarising a community
+# (Project.parse_partition).
+MAX_COMMUNITY_SUMMARY_REFERENCES = 100
 
 
 class Reference(models.Model):
