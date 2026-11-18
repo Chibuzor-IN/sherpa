@@ -88,6 +88,7 @@ class Project(models.Model):
         while rolled_up:
             level += 1
             rolled_up = await self.rollup_graph(level)
+        self.create_root_node(level)
         print("ROLLED UP GRAPH IN:", time.perf_counter() - start_time)
 
         project_entity_ids = list(
@@ -496,6 +497,21 @@ class Project(models.Model):
 
         return await self.partition_wise_rollup(level)
 
+    def create_root_node(self, top_level: int) -> "Entity":
+        # Called once the rollup has stopped finding merges, so top_level is
+        # the highest level with entities. The root has no description, so it
+        # is skipped when embedding, and sits at level > 1, so an incremental
+        # update deletes it with the other rebuilt higher levels.
+        Entity.objects.filter(project=self, type=Entity.Type.ROOT).delete()
+        root = Entity.objects.create(
+            project=self,
+            name=self.name[:255],
+            level=top_level + 1,
+            type=Entity.Type.ROOT,
+        )
+        root.child_entities.set(Entity.objects.filter(project=self, level=top_level))
+        return root
+
     def create_file_nodes(self) -> List["Entity"]:
         # Called from rollup_graph(0), right after the nesting rollup, and not
         # from generate_entities_at_file_path, because:
@@ -639,6 +655,7 @@ class Entity(models.Model):
         TYPE = "type"
         HIGHER_LEVEL_ENTITY = "higher_level_entity"
         FILE = "file"
+        ROOT = "root"
 
     type = models.CharField(max_length=20, choices=Type.choices)
 
