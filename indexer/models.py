@@ -493,6 +493,7 @@ class Project(models.Model):
         if level == 0:
             rolled_up = await self.nesting_wise_rollup(ignore_id_set)
             self.create_file_nodes()
+            self.create_folder_nodes()
             return rolled_up
 
         return await self.partition_wise_rollup(level)
@@ -577,6 +578,85 @@ class Project(models.Model):
 
         return file_nodes
 
+    def create_folder_nodes(self) -> List["Entity"]:
+        # Called from rollup_graph(0) right after create_file_nodes, because it
+        # builds from the file nodes that call just made. Deleting file nodes
+        # only removes the file -> folder references, not the folder nodes,
+        # so this deletes and rebuilds them itself.
+        Entity.objects.filter(project=self, type=Entity.Type.FOLDER).delete()
+
+        file_nodes = list(
+            Entity.objects.filter(project=self, type=Entity.Type.FILE).values_list(
+                "id", "file_path"
+            )
+        )
+
+        # The project root ("") is never a folder node
+        files_by_folder: Dict[str, List[str]] = {}
+        subfolders_by_folder: Dict[str, Set[str]] = {}
+        for _, file_path in file_nodes:
+            folder = os.path.dirname(file_path)
+            if folder:
+                files_by_folder.setdefault(folder, []).append(file_path)
+            while folder:
+                subfolders_by_folder.setdefault(folder, set())
+                parent = os.path.dirname(folder)
+                if parent:
+                    subfolders_by_folder.setdefault(parent, set()).add(folder)
+                folder = parent
+
+        def name_list(paths: Iterable[str]) -> str:
+            names = sorted(os.path.basename(path) for path in paths)
+            shown = names[:FILE_NODE_ENTITY_LIMIT]
+            text = ", ".join(shown)
+            if len(names) > len(shown):
+                text += f", ... and {len(names) - len(shown)} more"
+            return text
+
+        folder_nodes = []
+        for folder in sorted(subfolders_by_folder):
+            parts = []
+            if files_by_folder.get(folder):
+                parts.append(f"the files {name_list(files_by_folder[folder])}")
+            if subfolders_by_folder[folder]:
+                parts.append(f"the folders {name_list(subfolders_by_folder[folder])}")
+            folder_nodes.append(
+                Entity(
+                    project=self,
+                    name=folder[-255:],
+                    file_path=folder,
+                    description=f"Folder {folder}, which contains {' and '.join(parts)}",
+                    level=1,
+                    type=Entity.Type.FOLDER,
+                )
+            )
+        folder_nodes = Entity.objects.bulk_create(folder_nodes)
+        folder_node_by_path = {node.file_path: node for node in folder_nodes}
+
+        def membership(from_entity_id: int, path: str) -> Reference:
+            folder = os.path.dirname(path)
+            return Reference(
+                from_entity_id=from_entity_id,
+                to_entity=folder_node_by_path[folder],
+                type=ReferenceTypeChoices.FOLDER_MEMBERSHIP,
+                file_path=path,
+                description=f"{path} is in the folder {folder}",
+            )
+
+        references = [
+            membership(file_id, file_path)
+            for file_id, file_path in file_nodes
+            if os.path.dirname(file_path)
+        ]
+        references += [
+            membership(node.id, node.file_path)
+            for node in folder_nodes
+            if os.path.dirname(node.file_path)
+        ]
+        Reference.bulk_create_with_weights(references)
+
+        return folder_nodes
+
     def __str__(self):
         return self.name
 
@@ -655,6 +735,7 @@ class Entity(models.Model):
         TYPE = "type"
         HIGHER_LEVEL_ENTITY = "higher_level_entity"
         FILE = "file"
+        FOLDER = "folder"
         ROOT = "root"
 
     type = models.CharField(max_length=20, choices=Type.choices)
@@ -777,10 +858,10 @@ class Entity(models.Model):
 
     @staticmethod
     def get_top_level_entities(project: Project) -> QuerySet["Entity"]:
-        # File nodes have a file_path but no lines, so they would never count
-        # as nested and must be left out explicitly
+        # File and folder nodes have a file_path but no lines, so they would
+        # never count as nested and must be left out explicitly
         all_entities = Entity.objects.filter(project=project).exclude(
-            type=Entity.Type.FILE
+            type__in=[Entity.Type.FILE, Entity.Type.FOLDER]
         )
 
         nested_subquery = all_entities.filter(
@@ -803,7 +884,7 @@ class Entity(models.Model):
     ) -> QuerySet["Entity"]:
         file_entities = Entity.objects.filter(
             project=project, file_path=file_path
-        ).exclude(type=Entity.Type.FILE)
+        ).exclude(type__in=[Entity.Type.FILE, Entity.Type.FOLDER])
 
         nested_subquery = file_entities.filter(
             start_line__lt=OuterRef("start_line"),
@@ -1189,6 +1270,7 @@ class Entity(models.Model):
 # because we want to give it a sum of the aggregated weights
 WEIGHT_MAP = {
     ReferenceTypeChoices.FILE_MEMBERSHIP: 1,
+    ReferenceTypeChoices.FOLDER_MEMBERSHIP: 1,
     ReferenceTypeChoices.DIRECT_REFERENCE: 2,
     ReferenceTypeChoices.CLASS_INHERITANCE: 4,
     ReferenceTypeChoices.NESTED_ENTITY: 10,

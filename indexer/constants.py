@@ -16,6 +16,7 @@ class ReferenceTypeChoices(models.TextChoices):
     CLASS_INHERITANCE = "class_inheritance"
     ENTITY_REFERENCE = "entity_reference"
     FILE_MEMBERSHIP = "file_membership"
+    FOLDER_MEMBERSHIP = "folder_membership"
 
     # Type references
     TYPE_EXTENSION = "type_extension"
