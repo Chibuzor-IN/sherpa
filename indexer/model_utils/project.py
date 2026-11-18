@@ -345,4 +345,4 @@ class ProjectUtil:
         while rolled_up:
             level += 1
             rolled_up = await project.rollup_graph(level)
-        project.create_root_node(level)
+        await project.create_root_node(level)

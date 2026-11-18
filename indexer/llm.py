@@ -239,3 +239,16 @@ class LLM:
             await cls.aprompt(prompt, response_model=CommunitySummary),
         )
         return data.name, data.description or community_description
+
+    @classmethod
+    async def summarise_project(cls, project_name: str, areas: str) -> str:
+        """Overview of a whole project from its top-level communities (largest first)."""
+        prompt = f"""
+        These are the top-level areas of the codebase "{project_name}", found by clustering its code graph,
+        largest first, each with its size and main folders. Each area's summary was written on its own.
+        Write an overview of what the project is and how these areas fit together in not more than 100 words,
+        weighting each area by its size. Leave out areas too small to matter.
+
+        {areas}
+        """
+        return cast(str, await cls.aprompt(prompt))

@@ -89,7 +89,7 @@ class Project(models.Model):
         while rolled_up:
             level += 1
             rolled_up = await self.rollup_graph(level)
-        self.create_root_node(level)
+        await self.create_root_node(level)
         print("ROLLED UP GRAPH IN:", time.perf_counter() - start_time)
 
         project_entity_ids = list(
@@ -558,19 +558,47 @@ class Project(models.Model):
             profiles = next_profiles
         return profiles
 
-    def create_root_node(self, top_level: int) -> "Entity":
+    async def create_root_node(self, top_level: int) -> "Entity":
         # Called once the rollup has stopped finding merges, so top_level is
-        # the highest level with entities. The root has no description, so it
-        # is skipped when embedding, and sits at level > 1, so an incremental
-        # update deletes it with the other rebuilt higher levels.
+        # the highest level with entities. The root sits at level > 1, so an
+        # incremental update deletes it with the other rebuilt higher levels.
         Entity.objects.filter(project=self, type=Entity.Type.ROOT).delete()
+        top_level_entities = list(Entity.objects.filter(project=self, level=top_level))
         root = Entity.objects.create(
             project=self,
             name=self.name[:255],
             level=top_level + 1,
             type=Entity.Type.ROOT,
         )
-        root.child_entities.set(Entity.objects.filter(project=self, level=top_level))
+        root.child_entities.set(top_level_entities)
+        if not top_level_entities:
+            return root
+
+        # One call: an overview of the top-level communities, largest first, so
+        # the summary is weighted by how much of the project each one covers.
+        profiles = self.entity_folder_profiles(top_level)
+        sizes = {
+            entity.id: sum(profiles.get(entity.id, Counter()).values())
+            for entity in top_level_entities
+        }
+        total_size = sum(sizes.values()) or 1
+        top_level_entities.sort(key=lambda entity: -sizes[entity.id])
+        shown = top_level_entities[:MAX_ROOT_SUMMARY_AREAS]
+        areas = [
+            f"- {entity.name} ("
+            + describe_folder_profile(
+                profiles.get(entity.id, Counter()), total_size, "the project"
+            )
+            + f"): {entity.description}"
+            for entity in shown
+        ]
+        if len(top_level_entities) > len(shown):
+            areas.append(
+                f"- ... and {len(top_level_entities) - len(shown)} smaller areas"
+            )
+
+        root.description = await LLM.summarise_project(self.name, "\n".join(areas))
+        root.save(update_fields=["description"])
         return root
 
     def create_file_nodes(self) -> List["Entity"]:
@@ -1345,9 +1373,12 @@ MAX_NAMED_PAIR_REFERENCES = 100
 # Cap on the internal reference descriptions sent when summarising a community
 # (Project.parse_partition).
 MAX_COMMUNITY_SUMMARY_REFERENCES = 100
+# Most top-level communities described when summarising the root node
+# (Project.create_root_node); the rest are only counted.
+MAX_ROOT_SUMMARY_AREAS = 50
 # Folder depth used to profile communities, e.g. "django/db/models"
 PROFILE_FOLDER_DEPTH = 3
-# Folders listed per member in a community summary prompt
+# Folders listed per member in a community or root summary prompt
 PROFILE_FOLDERS_SHOWN = 3
 
 

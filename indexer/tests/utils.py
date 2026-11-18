@@ -98,6 +98,10 @@ def parsing_mocks(
             "indexer.llm.LLM.summarise_reference_list_between_concepts",
             new=AsyncMock(side_effect=summarise_reference_list_between_concepts_stub),
         ),
+        patch(
+            "indexer.llm.LLM.summarise_project",
+            new=AsyncMock(return_value="Stub project overview"),
+        ),
     ):
         mock_instance = MockReferenceFinder.return_value
         mock_instance.find_definition = AsyncMock(side_effect=find_definition_stub)
