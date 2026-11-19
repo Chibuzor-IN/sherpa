@@ -270,26 +270,35 @@ class Project(models.Model):
 
     def level_to_graph(self, level: int):
         level_graph = igraph.Graph(directed=True)
-        entities = Entity.objects.filter(project=self, level=level)
-        entity_ids = list(entities.values_list("id", flat=True))
+        entities = list(
+            Entity.objects.filter(project=self, level=level)
+            .order_by("id")
+            .values_list("id", "name")
+        )
+        entity_ids = [entity_id for entity_id, _ in entities]
         entity_id_to_index_map = {}
         index_to_entity_id_map = {}
         for index, entity_id in enumerate(entity_ids):
             entity_id_to_index_map[entity_id] = index
             index_to_entity_id_map[index] = entity_id
 
-        references = Reference.objects.filter(
-            Q(from_entity__in=entity_ids) | Q(to_entity__in=entity_ids)
-        ).distinct()
-        reference_edge_pairs = [
-            (entity_id_to_index_map[from_id], entity_id_to_index_map[to_id])
-            for (from_id, to_id) in references.values_list(
-                "from_entity_id", "to_entity_id"
+        # Endpoints and weight must come from the same row: reading them in two
+        # unordered queries let Postgres return the rows in different orders,
+        # which put ~65% of the weights on the wrong edges.
+        reference_rows = (
+            Reference.objects.filter(
+                Q(from_entity__in=entity_ids) | Q(to_entity__in=entity_ids)
             )
-        ]
+            .distinct()
+            .values_list("from_entity_id", "to_entity_id", "weight")
+        )
+        reference_edge_pairs = []
         pair_weights = []
-        for reference in references:
-            pair_weights.append(reference.weight)
+        for from_id, to_id, weight in reference_rows:
+            reference_edge_pairs.append(
+                (entity_id_to_index_map[from_id], entity_id_to_index_map[to_id])
+            )
+            pair_weights.append(weight)
 
         level_graph.add_vertices(entity_ids)
         level_graph.add_edges(reference_edge_pairs)
@@ -297,7 +306,7 @@ class Project(models.Model):
 
         return {
             "graph": level_graph,
-            "labels": [entity.name for entity in entities],
+            "labels": [name for _, name in entities],
             "entity_id_to_index_map": entity_id_to_index_map,
             "index_to_entity_id_map": index_to_entity_id_map,
         }
@@ -375,14 +384,26 @@ class Project(models.Model):
             )
 
         new_level = level + 1
-        community, _ = Entity.objects.get_or_create(
+        child_entities = child_entities_override or partition_entities
+        child_ids = {
+            getattr(child, "pk", child) for child in child_entities
+        }
+        community_fields = dict(
             project=self,
             name=community_name_override or community_name,
             description=community_description,
             level=new_level,
             type=Entity.Type.HIGHER_LEVEL_ENTITY,
         )
-        child_entities = child_entities_override or partition_entities
+        # Reuse a community only if it has exactly these children, so parsing
+        # the same partition twice is idempotent. Matching on name and
+        # description alone (get_or_create) merged distinct partitions whose
+        # LLM summary came out the same, and the second child_entities.set
+        # then dropped the first partition's members.
+        for existing in Entity.objects.filter(**community_fields):
+            if set(existing.child_entities.values_list("id", flat=True)) == child_ids:
+                return existing
+        community = Entity.objects.create(**community_fields)
         community.child_entities.set(child_entities)
         return community
 
@@ -461,9 +482,12 @@ class Project(models.Model):
             filtered_variable_entities = variable_entities.exclude(
                 id__in=entities_to_ignore
             )
+            # Two excludes, not one: exclude(a, b) only drops rows matching both,
+            # which let every variable through here as well as into its file's
+            # variable group, and re-rolled untouched entities on updates.
             other_entities = top_level_file_entities.exclude(
-                type=Entity.Type.VARIABLE, id__in=entities_to_ignore
-            )
+                type=Entity.Type.VARIABLE
+            ).exclude(id__in=entities_to_ignore)
 
             if filtered_variable_entities.exists():
                 # We are using the variable_entities not the filtered_variable_entities here
