@@ -17,6 +17,11 @@ STACK_GRAPH_QUERY_TIMEOUT = float(os.environ.get("SHERPA_SG_QUERY_TIMEOUT", "60"
 STACK_GRAPH_DEFINITION_TIMEOUT = float(
     os.environ.get("SHERPA_SG_DEFINITION_TIMEOUT", "5")
 )
+LSP_FALLBACK_WORKERS = int(os.environ.get("SHERPA_LSP_FALLBACK_WORKERS", "4"))
+
+
+def is_rust_panic(error: BaseException) -> bool:
+    return type(error).__name__ == "PanicException"
 
 
 class LSPWorker:
@@ -437,6 +442,10 @@ class ReferenceFinder:
             project_type in StackGraphReferenceFinder.extensions_by_project_type
             and os.environ.get("SHERPA_REFERENCE_BACKEND", "").lower() != "lsp"
         )
+        self.project_name = project_name
+        self.root_path = root_path
+        self.project_type = project_type
+        self.fallback = None
         if use_stack_graph:
             self.backend = StackGraphReferenceFinder(
                 project_name, root_path, project_type
@@ -445,6 +454,16 @@ class ReferenceFinder:
             self.backend = LSPReferenceFinder(
                 project_name, root_path, project_type, **kwargs
             )
+
+    def lsp_fallback(self) -> LSPReferenceFinder:
+        if self.fallback is None:
+            self.fallback = LSPReferenceFinder(
+                self.project_name,
+                self.root_path,
+                self.project_type,
+                num_workers=LSP_FALLBACK_WORKERS,
+            )
+        return self.fallback
 
     def index_file(self, file_path: str):
         return self.backend.index_file(file_path)
@@ -455,9 +474,20 @@ class ReferenceFinder:
         definition_start_line_idx: int,
         definition_start_col_idx: int,
     ) -> List[Tuple[int, str]]:
-        return await self.backend.find_references(
-            definition_full_path, definition_start_line_idx, definition_start_col_idx
-        )
+        try:
+            return await self.backend.find_references(
+                definition_full_path, definition_start_line_idx, definition_start_col_idx
+            )
+        except BaseException as error:
+            if not is_rust_panic(error):
+                raise
+            print(
+                f"Stack graph panicked resolving references to {definition_full_path}:"
+                f"{definition_start_line_idx + 1} ({error}); falling back to LSP"
+            )
+            return await self.lsp_fallback().find_references(
+                definition_full_path, definition_start_line_idx, definition_start_col_idx
+            )
 
     async def find_definition(
         self,
@@ -465,9 +495,22 @@ class ReferenceFinder:
         reference_start_line_idx: int,
         reference_start_col_idx: int,
     ) -> Tuple[str, int] | None:
-        return await self.backend.find_definition(
-            reference_full_path, reference_start_line_idx, reference_start_col_idx
-        )
+        try:
+            return await self.backend.find_definition(
+                reference_full_path, reference_start_line_idx, reference_start_col_idx
+            )
+        except BaseException as error:
+            if not is_rust_panic(error):
+                raise
+            print(
+                f"Stack graph panicked resolving the definition at {reference_full_path}:"
+                f"{reference_start_line_idx + 1} ({error}); falling back to LSP"
+            )
+            return await self.lsp_fallback().find_definition(
+                reference_full_path, reference_start_line_idx, reference_start_col_idx
+            )
 
     def cleanup(self):
         self.backend.cleanup()
+        if self.fallback is not None:
+            self.fallback.cleanup()
