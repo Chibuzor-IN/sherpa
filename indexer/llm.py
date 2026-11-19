@@ -13,6 +13,9 @@ from pydantic import BaseModel
 
 T = TypeVar("T", bound=BaseModel)
 
+NETWORK_RETRY_ATTEMPTS = int(os.environ.get("SHERPA_LLM_NETWORK_RETRIES", "8"))
+NETWORK_RETRY_MAX_DELAY = 120.0
+
 Effort = Literal["low", "medium", "high", "xhigh", "max"]
 
 
@@ -127,14 +130,25 @@ class LLM:
         effort: Effort = "low",
     ) -> str | T:
         kwargs = cls.build_prompt(prompt_str, model, effort)
-        async with cls._semaphore():
-            if response_model is not None:
-                return cls._parsed(
-                    await cls.aclient().messages.parse(
-                        **kwargs, output_format=response_model
-                    )
+        for attempt in range(NETWORK_RETRY_ATTEMPTS + 1):
+            try:
+                async with cls._semaphore():
+                    if response_model is not None:
+                        return cls._parsed(
+                            await cls.aclient().messages.parse(
+                                **kwargs, output_format=response_model
+                            )
+                        )
+                    return cls._text(await cls.aclient().messages.create(**kwargs))
+            except (anthropic.APITimeoutError, anthropic.APIConnectionError) as error:
+                if attempt == NETWORK_RETRY_ATTEMPTS:
+                    raise
+                delay = min(NETWORK_RETRY_MAX_DELAY, 2**attempt) * (1 + random.random())
+                print(
+                    f"Claude request failed ({type(error).__name__}), retry "
+                    f"{attempt + 1}/{NETWORK_RETRY_ATTEMPTS} in {delay:.0f}s"
                 )
-            return cls._text(await cls.aclient().messages.create(**kwargs))
+                await asyncio.sleep(delay)
 
     @classmethod
     def get_embedding_vectors(cls, text: List[str]) -> List[List[float]]:
