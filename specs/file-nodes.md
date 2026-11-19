@@ -5,7 +5,7 @@ Adds a file node to the graph for every parsed file. Each file node sits at leve
 ## Goals
 
 - Every file with at least one level-0 entity has exactly one file node after a full index or an incremental update
-- Every level-1 entity built from a file has a `file_membership` reference to that file's node, with weight 1
+- Every file node has a `file_membership` reference to each level-1 entity built from that file, with weight 1
 - `file_membership` (1) is the lowest weight in the graph, and all other relation weights keep the ratios they have today
 - Weights from `WEIGHT_MAP` actually end up on references created with `bulk_create`
 - The query agent finds file nodes through both search tools and can read the file's source through `read_entity_code`
@@ -42,7 +42,7 @@ No new models or fields. New choices only:
 | Change | Value | Notes |
 | --- | --- | --- |
 | `Entity.Type.FILE` | `"file"` | File node. `level=1`, `file_path` set, `start_line`, `end_line`, `start_col` and `content_hash` are null. No `child_entities` |
-| `ReferenceTypeChoices.FILE_MEMBERSHIP` | `"file_membership"` | `from_entity` is a level-1 entity, `to_entity` is its file node. `file_path` is the file, `start_line` is null |
+| `ReferenceTypeChoices.FILE_MEMBERSHIP` | `"file_membership"` | `from_entity` is the file node, `to_entity` is a level-1 entity built from that file. `file_path` is the file, `start_line` is null |
 
 A file node's fields:
 
@@ -65,7 +65,7 @@ The `... and N more` part only appears when there are more than 20, with the num
 The `file_membership` reference `description`:
 
 ```text
-<level-1 entity name> is defined in the file indexer/models.py
+The file indexer/models.py defines <level-1 entity name>
 ```
 
 ## Reference weights (`indexer/models.py`)
@@ -200,4 +200,4 @@ The existing tests in `test_entity.py` and `test_incremental_update.py` still pa
 
 1. `manage.py test indexer` passes, including the two new tests
 2. `manage.py check` passes and `manage.py makemigrations --check` is clean after the new migration
-3. In a level-1 `level_to_graph` built after `rollup_graph(0)`, every non-file node has at least one `file_membership` edge to a file node
+3. In a level-1 `level_to_graph` built after `rollup_graph(0)`, every non-file node has at least one `file_membership` edge from a file node

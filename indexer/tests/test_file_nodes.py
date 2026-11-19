@@ -76,9 +76,9 @@ class TestFileNodes(TestCase):
         self.assertEqual(
             set(memberships.values_list("from_entity_id", "to_entity_id")),
             {
-                (top_func_community.id, update_test_node.id),
-                (test_community.id, update_test_node.id),
-                (helper_community.id, other_node.id),
+                (update_test_node.id, top_func_community.id),
+                (update_test_node.id, test_community.id),
+                (other_node.id, helper_community.id),
             },
         )
         self.assertTrue(all(reference.weight == 1 for reference in memberships))

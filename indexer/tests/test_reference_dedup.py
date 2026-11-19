@@ -107,7 +107,7 @@ class TestReferenceDedup(TransactionTestCase):
         )
         nested = ReferenceTypeChoices.NESTED_ENTITY
         self.assertCountEqual(
-            pairs, [(method.id, outer.id, nested), (inner.id, method.id, nested)]
+            pairs, [(outer.id, method.id, nested), (method.id, inner.id, nested)]
         )
         self.assertEqual(summarise_reference.await_count, 2)
 

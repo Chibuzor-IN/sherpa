@@ -67,10 +67,10 @@ class TestFolderNodes(TestCase):
             sorted(references.values_list("from_entity__name", "to_entity__name")),
             sorted(
                 [
-                    ("todo/models.py", "todo"),
-                    ("todo/views.py", "todo"),
-                    ("todo/api/urls.py", "todo/api"),
-                    ("todo/api", "todo"),
+                    ("todo", "todo/models.py"),
+                    ("todo", "todo/views.py"),
+                    ("todo/api", "todo/api/urls.py"),
+                    ("todo", "todo/api"),
                 ]
             ),
         )

@@ -655,11 +655,11 @@ class Project(models.Model):
                 continue
             references.append(
                 Reference(
-                    from_entity_id=entity_id,
-                    to_entity=file_node,
+                    from_entity=file_node,
+                    to_entity_id=entity_id,
                     type=ReferenceTypeChoices.FILE_MEMBERSHIP,
                     file_path=file_path,
-                    description=f"{entity_name} is defined in the file {file_path}",
+                    description=f"The file {file_path} defines {entity_name}",
                 )
             )
         Reference.bulk_create_with_weights(references)
@@ -669,7 +669,7 @@ class Project(models.Model):
     def create_folder_nodes(self) -> List["Entity"]:
         # Called from rollup_graph(0) right after create_file_nodes, because it
         # builds from the file nodes that call just made. Deleting file nodes
-        # only removes the file -> folder references, not the folder nodes,
+        # only removes the folder -> file references, not the folder nodes,
         # so this deletes and rebuilds them itself.
         Entity.objects.filter(project=self, type=Entity.Type.FOLDER).delete()
 
@@ -721,14 +721,15 @@ class Project(models.Model):
         folder_nodes = Entity.objects.bulk_create(folder_nodes)
         folder_node_by_path = {node.file_path: node for node in folder_nodes}
 
-        def membership(from_entity_id: int, path: str) -> Reference:
+        def membership(to_entity_id: int, path: str) -> Reference:
+            # Points from the folder to the file or subfolder at path
             folder = os.path.dirname(path)
             return Reference(
-                from_entity_id=from_entity_id,
-                to_entity=folder_node_by_path[folder],
+                from_entity=folder_node_by_path[folder],
+                to_entity_id=to_entity_id,
                 type=ReferenceTypeChoices.FOLDER_MEMBERSHIP,
                 file_path=path,
-                description=f"{path} is in the folder {folder}",
+                description=f"The folder {folder} contains {path}",
             )
 
         references = [
@@ -1210,7 +1211,8 @@ class Entity(models.Model):
         self, top_level_nested_entities: Optional[List["Entity"]] = None
     ) -> List["Reference"]:
         """
-        NESTED_ENTITY references from this entity's direct children to it. Deeper
+        NESTED_ENTITY references from this entity to each of its direct children,
+        so the containing entity is the source and the nested one the target. Deeper
         descendants are covered when generate_external_references recurses into
         each child, so recursing here as well would create every one of them again.
         """
@@ -1223,30 +1225,33 @@ class Entity(models.Model):
 
         self_parser = DynamicParserSelector.select_parser(self.full_path)
 
-        async def process_reference(from_entity: Entity, to_entity: Entity):
+        async def process_reference(nested_entity: Entity):
+            # The stored reference points parent -> child, but the prompt is
+            # written from the nested entity's side so it carries the child's
+            # code, not the whole parent's body once per child.
             # TODO: Figure out how to get the right reference type
             data = {
-                "source_name": from_entity.name,
-                "source_type": from_entity.type,
-                "source_summary": from_entity.description,
+                "source_name": nested_entity.name,
+                "source_type": nested_entity.type,
+                "source_summary": nested_entity.description,
                 "source_definition": self_parser.get_lines(
-                    from_entity.start_line, from_entity.end_line
+                    nested_entity.start_line, nested_entity.end_line
                 ),
-                "referenced_entity_name": to_entity.name,
-                "referenced_entity_type": to_entity.type,
-                "referenced_entity_summary": to_entity.description,
+                "referenced_entity_name": self.name,
+                "referenced_entity_type": self.type,
+                "referenced_entity_summary": self.description,
                 "reference_type": ReferenceTypeChoices.NESTED_ENTITY,
             }
             description = await LLM.summarise_reference_to_other_concept(data)
             return (
-                from_entity,
-                to_entity,
+                self,
+                nested_entity,
                 ReferenceTypeChoices.NESTED_ENTITY,
                 description,
             )
 
         for nested_entity in top_level_nested_entities:
-            tasks.append(asyncio.create_task(process_reference(nested_entity, self)))
+            tasks.append(asyncio.create_task(process_reference(nested_entity)))
 
         results = await asyncio.gather(*tasks)
 

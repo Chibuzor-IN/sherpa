@@ -56,7 +56,7 @@ class TestGraphExport(TestCase):
             self.top_func, self.helper, ReferenceTypeChoices.FUNCTION_CALL
         )
         self.file_membership = self._reference(
-            self.l1_test_class, self.file_node, ReferenceTypeChoices.FILE_MEMBERSHIP
+            self.file_node, self.l1_test_class, ReferenceTypeChoices.FILE_MEMBERSHIP
         )
         self.l1_reference = self._reference(
             self.l1_top_func, self.l1_helper, ReferenceTypeChoices.ENTITY_REFERENCE

@@ -1,12 +1,12 @@
 # Folder nodes
 
-Adds a folder node to the graph for every folder that holds a parsed file, directly or in a subfolder. Folder nodes sit at level 1 next to file nodes. Each file node links to its folder with a `folder_membership` reference, and each folder links to its parent folder the same way. Like `file_membership`, these are the weakest links in the graph, so they give Leiden the project's folder layout as a hint without outweighing links in the code. This builds on `file-nodes.md` and works with `graph-export.md` and the ROOT node unchanged.
+Adds a folder node to the graph for every folder that holds a parsed file, directly or in a subfolder. Folder nodes sit at level 1 next to file nodes. Each folder node links to the files in it with a `folder_membership` reference, and to its subfolders the same way. Like `file_membership`, these are the weakest links in the graph, so they give Leiden the project's folder layout as a hint without outweighing links in the code. This builds on `file-nodes.md` and works with `graph-export.md` and the ROOT node unchanged.
 
 ## Goals
 
 - After a full index or an incremental update, every folder that is a parent of at least one file node has exactly one folder node. The project root folder has none
-- Every file node not at the project root has one `folder_membership` reference to its folder's node
-- Every folder node not at the top has one `folder_membership` reference to its parent folder's node
+- Every folder node has one `folder_membership` reference to each file node directly in it
+- Every folder node has one `folder_membership` reference to each of its direct subfolders' nodes
 - `folder_membership` has weight 1, the same as `file_membership`
 - Folder nodes cost no LLM calls (apart from embeddings)
 
@@ -48,7 +48,7 @@ No new models or fields. New choices only:
 | Change | Value | Notes |
 | --- | --- | --- |
 | `Entity.Type.FOLDER` | `"folder"` | Folder node. `level=1`, `file_path` is the folder's relative path, `start_line`, `end_line`, `start_col` and `content_hash` are null. No `child_entities` |
-| `ReferenceTypeChoices.FOLDER_MEMBERSHIP` | `"folder_membership"` | `from_entity` is a file node or a folder node, `to_entity` is the folder node it sits in. `file_path` is the `from_entity`'s path, `start_line` is null |
+| `ReferenceTypeChoices.FOLDER_MEMBERSHIP` | `"folder_membership"` | `from_entity` is a folder node, `to_entity` is a file node or folder node directly in it. `file_path` is the `to_entity`'s path, `start_line` is null |
 
 A folder node's fields:
 
@@ -57,7 +57,7 @@ A folder node's fields:
 - `description`: the template below
 - `type`: `Entity.Type.FOLDER`, `level`: 1
 
-Folder nodes are deleted with their project (existing `CASCADE` on `Entity.project`). Their references are deleted with them, and file→folder references are also deleted with the file node (existing `CASCADE` on `Reference.from_entity` and `Reference.to_entity`).
+Folder nodes are deleted with their project (existing `CASCADE` on `Entity.project`). Their references are deleted with them, and folder→file references are also deleted with the file node (existing `CASCADE` on `Reference.from_entity` and `Reference.to_entity`).
 
 ### Description template
 
@@ -73,8 +73,8 @@ Folder django/db, which contains the files __init__.py, transaction.py, utils.py
 The `folder_membership` reference `description`:
 
 ```text
-django/db/utils.py is in the folder django/db
-django/db/models is in the folder django/db
+The folder django/db contains django/db/utils.py
+The folder django/db contains django/db/models
 ```
 
 ## Reference weights (`indexer/models.py`)
@@ -92,7 +92,7 @@ class Project(models.Model):
     def create_folder_nodes(self) -> List["Entity"]:
         # Called from rollup_graph(0) right after create_file_nodes, because it
         # builds from the file nodes that call just made. Deleting file nodes
-        # only removes the file -> folder references, not the folder nodes,
+        # only removes the folder -> file references, not the folder nodes,
         # so this deletes and rebuilds them itself.
         ...
 ```
@@ -106,8 +106,8 @@ Builds all folder nodes and their references for the project, from scratch. Sync
 3. For each file path, take `os.path.dirname` and walk up through every parent folder until reaching `""`. Record every folder found, the files directly in each folder and the subfolders directly in each folder. `""` (the project root) is never a folder node
 4. Build one folder node per folder using the template above, and `bulk_create` them
 5. `Reference.bulk_create_with_weights` the `FOLDER_MEMBERSHIP` references:
-   - one from each file node to its folder's node, unless the file is at the project root
-   - one from each folder node to its parent folder's node, unless the parent is `""`
+   - one from each folder node to each file node directly in it
+   - one from each folder node to each of its direct subfolders' nodes
 6. Return the folder nodes
 
 Cost: two queries plus two bulk inserts per project, whatever its size. On Django 9ffd4ea that is 182 folder nodes for 685 file nodes.
@@ -149,4 +149,4 @@ The existing tests in `test_file_nodes.py`, `test_graph_export.py`, `test_root_n
 
 1. `manage.py test indexer` passes, including the new test
 2. `manage.py check` passes and `manage.py makemigrations --check` is clean
-3. Create a project with `root_dir` set to `indexer/sample_projects` and index it, then run `manage.py export_graph <id> --output graph.json`. The export has exactly two `folder` nodes, `sample_library_app` and `sample_todo_app`. Every `file` node has exactly one outgoing `folder_membership` edge, which points to the folder it is in. No `folder_membership` edge leaves a folder node
+3. Create a project with `root_dir` set to `indexer/sample_projects` and index it, then run `manage.py export_graph <id> --output graph.json`. The export has exactly two `folder` nodes, `sample_library_app` and `sample_todo_app`. Every `file` node has exactly one incoming `folder_membership` edge, which comes from the folder it is in. No `folder_membership` edge leaves a file node
