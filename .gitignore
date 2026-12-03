@@ -6,3 +6,5 @@ webserver/settings/local.py
 indexer/sample_projects/*
 
 .vscode
+
+*.graph.json
