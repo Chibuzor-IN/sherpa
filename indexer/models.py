@@ -206,7 +206,7 @@ class Project(models.Model):
         return outermost
 
     async def generate_references(self, entity_qs: Optional[Iterable["Entity"]] = None):
-        entities = entity_qs or Entity.objects.filter(project=self)
+        entities = Entity.objects.filter(project=self) if entity_qs is None else entity_qs
         references = Reference.objects.filter(from_entity__project=self)
 
         entity_by_path_and_line = {
@@ -586,15 +586,38 @@ class Project(models.Model):
         # Called once the rollup has stopped finding merges, so top_level is
         # the highest level with entities. The root sits at level > 1, so an
         # incremental update deletes it with the other rebuilt higher levels.
-        Entity.objects.filter(project=self, type=Entity.Type.ROOT).delete()
+        # A root at top_level was promoted by an earlier call (see below) and is
+        # the project's top community, so keep it and promote it again.
+        Entity.objects.filter(project=self, type=Entity.Type.ROOT).exclude(
+            level=top_level
+        ).delete()
         top_level_entities = list(Entity.objects.filter(project=self, level=top_level))
-        root = Entity.objects.create(
-            project=self,
-            name=self.name[:255],
-            level=top_level + 1,
-            type=Entity.Type.ROOT,
-        )
-        root.child_entities.set(top_level_entities)
+
+        if (
+            len(top_level_entities) == 1
+            and top_level >= 2
+            and top_level_entities[0].type
+            in (Entity.Type.HIGHER_LEVEL_ENTITY, Entity.Type.ROOT)
+        ):
+            # The rollup merged everything into one community, so that
+            # community already is the whole project: make it the root rather
+            # than wrap it in a root with a single child. Level 1 is never
+            # promoted: it holds file and folder nodes and an incremental
+            # update only rebuilds levels above it.
+            root = top_level_entities[0]
+            root.name = self.name[:255]
+            root.type = Entity.Type.ROOT
+            root.save(update_fields=["name", "type"])
+            top_level -= 1
+            top_level_entities = list(root.child_entities.all())
+        else:
+            root = Entity.objects.create(
+                project=self,
+                name=self.name[:255],
+                level=top_level + 1,
+                type=Entity.Type.ROOT,
+            )
+            root.child_entities.set(top_level_entities)
         if not top_level_entities:
             return root
 

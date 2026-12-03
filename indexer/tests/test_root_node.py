@@ -73,6 +73,49 @@ class TestRootNode(TransactionTestCase):
         self.assertEqual(root.level, 3)
         self.assertEqual(set(root.child_entity_ids), {top_a.id, top_b.id})
 
+    def test_single_top_community_becomes_the_root(self):
+        low_a = self._community("Low A", 1, [self._code("a", "pkg/db/a.py")])
+        low_b = self._community("Low B", 1, [self._code("b", "pkg/forms/b.py")])
+        everything = self._community("Everything", 2, [low_a, low_b])
+
+        with patch(
+            "indexer.llm.LLM.summarise_project",
+            new=AsyncMock(return_value="An overview"),
+        ) as summarise_project:
+            async_to_sync(self.project.create_root_node)(2)
+            async_to_sync(self.project.create_root_node)(2)
+
+        roots = Entity.objects.filter(project=self.project, type=Entity.Type.ROOT)
+        self.assertEqual(list(roots.values_list("id", flat=True)), [everything.id])
+        root = roots.get()
+        self.assertEqual(root.name, "Root Node Project")
+        self.assertEqual(root.description, "An overview")
+        self.assertEqual(root.level, 2)
+        self.assertEqual(set(root.child_entity_ids), {low_a.id, low_b.id})
+        self.assertFalse(
+            Entity.objects.filter(project=self.project, level=3).exists()
+        )
+        # The overview describes the promoted node's children, not the node
+        areas = summarise_project.await_args.args[1]
+        self.assertIn("Low A", areas)
+        self.assertIn("Low B", areas)
+        self.assertNotIn("Everything", areas)
+
+    def test_single_level_one_entity_is_not_promoted(self):
+        only = self._community("Only", 1, [self._code("a", "pkg/a.py")])
+
+        with patch(
+            "indexer.llm.LLM.summarise_project",
+            new=AsyncMock(return_value="An overview"),
+        ):
+            async_to_sync(self.project.create_root_node)(1)
+
+        root = Entity.objects.get(project=self.project, type=Entity.Type.ROOT)
+        self.assertEqual(root.level, 2)
+        self.assertEqual(root.child_entity_ids, [only.id])
+        only.refresh_from_db()
+        self.assertEqual(only.type, Entity.Type.HIGHER_LEVEL_ENTITY)
+
     def test_root_summary_ranks_areas_by_size(self):
         top_a, top_b = self._two_level_tree()
 
