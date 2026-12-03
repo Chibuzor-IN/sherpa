@@ -4,18 +4,46 @@
 {% block extrastyle %}
   {{ block.super }}
   <style>
-    #visualiser-root {
-      position: relative;
+    #visualiser { display: flex; gap: 16px; align-items: stretch; }
+    #visualiser-main { flex: 1; min-width: 0; }
+    #visualiser-top { display: flex; align-items: center; gap: 12px; margin-bottom: 4px; }
+    #visualiser-zoom-out { flex: none; white-space: nowrap; }
+    #visualiser-crumbs { font-size: 14px; }
+    #visualiser-crumbs a { cursor: pointer; }
+    #visualiser-crumbs .sep { color: var(--body-quiet-color, #888); margin: 0 6px; }
+    #visualiser-note { color: var(--body-quiet-color, #666); min-height: 1.4em; margin-bottom: 4px; }
+    #visualiser-svg {
+      display: block;
       width: 100%;
-      height: calc(100vh - 220px);
-      min-height: 500px;
+      height: calc(100vh - 300px);
+      min-height: 480px;
+      background: #fcfcfb;
       border: 1px solid var(--hairline-color, #ddd);
       border-radius: 8px;
-      overflow: hidden;
-      background: #fafafa;
+      transition: opacity 150ms;
+      user-select: none;
     }
-    #visualiser-root .react-flow__node { color: #010101; }
-    .visualiser-help { color: var(--body-quiet-color, #666); margin-bottom: 8px; }
+    #visualiser-svg.loading { opacity: 0.5; }
+    #visualiser-svg circle { cursor: pointer; }
+    #visualiser-svg .faded { opacity: 0.12; }
+    #visualiser-legend { display: flex; flex-wrap: wrap; gap: 6px 20px; margin-top: 10px; }
+    #visualiser-legend .entry { display: flex; align-items: center; gap: 6px; cursor: pointer; }
+    #visualiser-legend .entry.other { cursor: default; color: #a3a29c; }
+    #visualiser-legend .dot { width: 10px; height: 10px; border-radius: 50%; flex: none; }
+    #visualiser-panel {
+      width: 320px;
+      flex: none;
+      border: 1px solid var(--hairline-color, #ddd);
+      border-radius: 8px;
+      padding: 12px 16px;
+      max-height: calc(100vh - 220px);
+      overflow-y: auto;
+    }
+    #visualiser-panel[hidden] { display: none; }
+    #visualiser-panel h2 { margin: 0 24px 6px 0; font-size: 16px; }
+    #visualiser-panel .meta { color: var(--body-quiet-color, #666); margin-bottom: 10px; }
+    #visualiser-panel .description { white-space: pre-wrap; line-height: 1.45; }
+    #visualiser-panel .close { float: right; cursor: pointer; border: none; background: none; font-size: 18px; }
   </style>
 {% endblock %}
 
@@ -30,12 +58,23 @@
 {% endblock %}
 
 {% block content %}
-<p class="visualiser-help">
-  {{ visualiser_data.project.entities|length }} entities.
-  Click a node to see its connections and details, double-click a node in the overlay to zoom into it,
-  and zoom all the way out to go back up a level.
-</p>
-<div id="visualiser-root"></div>
-{{ visualiser_data|json_script:"visualiser-data" }}
-<script src="{% static 'indexer/admin-visualiser.js' %}"></script>
+<div id="visualiser">
+  <div id="visualiser-main">
+    <div id="visualiser-top">
+      <button type="button" id="visualiser-zoom-out" class="button" disabled>&uarr; Zoom out</button>
+      <div id="visualiser-crumbs"></div>
+    </div>
+    <div id="visualiser-note"></div>
+    <svg id="visualiser-svg" viewBox="-1.1 -1.1 2.2 2.2" preserveAspectRatio="xMidYMid meet"></svg>
+    <div id="visualiser-legend"></div>
+  </div>
+  <aside id="visualiser-panel" hidden>
+    <button type="button" class="close" aria-label="Close">&times;</button>
+    <h2></h2>
+    <div class="meta"></div>
+    <div class="description"></div>
+  </aside>
+</div>
+{{ data_url|json_script:"visualiser-data-url" }}
+<script src="{% static 'indexer/visualiser.js' %}"></script>
 {% endblock %}

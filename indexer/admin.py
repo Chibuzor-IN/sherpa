@@ -1,6 +1,6 @@
 from django.contrib import admin
 from django.core.exceptions import PermissionDenied
-from django.db.models import Prefetch
+from django.http import Http404, HttpResponseBadRequest, JsonResponse
 from django.shortcuts import get_object_or_404
 from django.template.response import TemplateResponse
 from django.urls import path, reverse
@@ -16,7 +16,7 @@ from indexer.models import (
     Conversation,
     ConversationTurn,
 )
-from indexer.serializers import ProjectSerializer
+from indexer.model_utils.radial_layout import radial_layout
 
 admin.site.register(UserAPIKey)
 admin.site.register(ProjectVisibility)
@@ -39,6 +39,11 @@ class ProjectAdmin(admin.ModelAdmin):
                 self.admin_site.admin_view(self.visualise_view),
                 name="indexer_project_visualise",
             ),
+            path(
+                "<int:object_id>/visualise/data/",
+                self.admin_site.admin_view(self.visualise_data_view),
+                name="indexer_project_visualise_data",
+            ),
         ]
         return custom_urls + super().get_urls()
 
@@ -47,46 +52,41 @@ class ProjectAdmin(admin.ModelAdmin):
         url = reverse("admin:indexer_project_visualise", args=[obj.pk])
         return format_html('<a href="{}">Visualise</a>', url)
 
-    def visualise_view(self, request, object_id: int):
-        # Prefetch everything the serializer touches and skip the large embedding
-        # columns, otherwise big projects issue several queries per entity.
-        entities_qs = Entity.objects.defer("description_embedding").prefetch_related(
-            Prefetch(
-                "references",
-                queryset=Reference.objects.only(
-                    "id", "from_entity_id", "to_entity_id", "type", "description"
-                ).order_by("id"),
-            ),
-            Prefetch("parent_entities", queryset=Entity.objects.only("id")),
-            Prefetch(
-                "child_entities", queryset=Entity.objects.only("id").order_by("id")
-            ),
-        )
-        project = get_object_or_404(
-            Project.objects.prefetch_related(
-                Prefetch("entities", queryset=entities_qs)
-            ),
-            pk=object_id,
-        )
+    def _get_visible_project(self, request, object_id: int) -> Project:
+        project = get_object_or_404(Project, pk=object_id)
         if not self.has_view_permission(request, project):
             raise PermissionDenied
+        return project
 
-        entity_admin_url = reverse("admin:indexer_entity_change", args=[0]).replace(
-            "/0/", "/{id}/"
-        )
+    def visualise_view(self, request, object_id: int):
+        project = self._get_visible_project(request, object_id)
         context = {
             **self.admin_site.each_context(request),
             "opts": self.model._meta,
             "original": project,
             "title": f"Visualise {project.name}",
-            "visualiser_data": {
-                "project": ProjectSerializer(project).data,
-                "entity_admin_url": entity_admin_url,
-            },
+            "data_url": reverse(
+                "admin:indexer_project_visualise_data", args=[project.pk]
+            ),
         }
         return TemplateResponse(
             request, "admin/indexer/project/visualise.html", context
         )
+
+    def visualise_data_view(self, request, object_id: int):
+        project = self._get_visible_project(request, object_id)
+        root = request.GET.get("root")
+        centre_id = None
+        if root is not None:
+            try:
+                centre_id = int(root)
+            except ValueError:
+                return HttpResponseBadRequest("root must be an entity id")
+        try:
+            layout = radial_layout(project, centre_id)
+        except Entity.DoesNotExist:
+            raise Http404(f"No community {root} in this project")
+        return JsonResponse(layout)
 
 
 admin.site.register(Reference)

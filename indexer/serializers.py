@@ -13,9 +13,6 @@ class ReferenceSerializer(aserializers.ModelSerializer):
 class EntitySerializer(aserializers.ModelSerializer):
     references = serializers.SerializerMethodField()
     parent_entity = serializers.SerializerMethodField()
-    # The prebuilt admin visualiser bundle still reads descriptionSummary, and
-    # its source isn't in this repo, so keep sending it until it's rebuilt.
-    description_summary = serializers.CharField(source="description", read_only=True)
 
     class Meta:
         model = Entity
@@ -25,7 +22,6 @@ class EntitySerializer(aserializers.ModelSerializer):
             "type",
             "level",
             "description",
-            "description_summary",
             "references",
             "child_entities",
             "parent_entity",
